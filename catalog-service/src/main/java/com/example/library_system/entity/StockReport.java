@@ -18,7 +18,7 @@ import java.time.LocalDateTime;
 @Getter
 @Setter
 @NoArgsConstructor
-public class StockReport {
+public class StockReport extends Auditable {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
