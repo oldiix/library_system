@@ -1,0 +1,12 @@
+databaseChangeLog:
+  - changeSet:
+      id: 007-add-request-hash-to-idempotency-records
+      author: student
+      comment: Відбиток тіла першого запиту, щоб той самий ключ не використали з іншими даними
+      changes:
+        - addColumn:
+            tableName: idempotency_records
+            columns:
+              - column:
+                  name: request_hash
+                  type: VARCHAR(64)

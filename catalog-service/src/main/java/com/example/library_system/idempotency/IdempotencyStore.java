@@ -21,12 +21,14 @@ public class IdempotencyStore {
         return repository.findByOwnerNameAndIdempotencyKey(ownerName, key);
     }
 
-    public Optional<IdempotencyRecord> reserve(String ownerName, String key, String method, String path) {
+    public Optional<IdempotencyRecord> reserve(String ownerName, String key, String method, String path,
+                                               String requestHash) {
         IdempotencyRecord record = new IdempotencyRecord();
         record.setOwnerName(ownerName);
         record.setIdempotencyKey(key);
         record.setRequestMethod(method);
         record.setRequestPath(path);
+        record.setRequestHash(requestHash);
         record.setStatus(IdempotencyRecord.IN_PROGRESS);
         record.setCreatedAt(LocalDateTime.now(clock));
         try {

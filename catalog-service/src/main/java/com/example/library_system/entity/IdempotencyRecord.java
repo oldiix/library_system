@@ -38,6 +38,9 @@ public class IdempotencyRecord {
     @Column(name = "request_path", nullable = false)
     private String requestPath;
 
+    @Column(name = "request_hash", length = 64)
+    private String requestHash;
+
     @Column(name = "status", nullable = false, length = 20)
     private String status;
 
@@ -55,5 +58,9 @@ public class IdempotencyRecord {
 
     public boolean isCompleted() {
         return COMPLETED.equals(status);
+    }
+
+    public boolean matches(String otherRequestHash) {
+        return requestHash == null || requestHash.equals(otherRequestHash);
     }
 }
