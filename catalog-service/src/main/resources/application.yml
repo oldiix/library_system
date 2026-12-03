@@ -13,6 +13,10 @@ spring:
     hibernate:
       ddl-auto: validate
     show-sql: true
+    # ЛР11: таблиці історії Envers — authors_aud, books_aud; при видаленні зберігається останній стан
+    properties:
+      org.hibernate.envers.audit_table_suffix: _aud
+      org.hibernate.envers.store_data_at_delete: true
 
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.yaml
