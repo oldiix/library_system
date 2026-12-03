@@ -65,6 +65,9 @@ spring:
       org.quartz.jobStore.tablePrefix: QRTZ_
       org.quartz.jobStore.misfireThreshold: 60000
       org.quartz.threadPool.threadCount: 3
+      # ЛР10: кілька інстансів каталогу на одних таблицях QRTZ_* — кожне спрацювання виконує лише один
+      org.quartz.jobStore.isClustered: true
+      org.quartz.jobStore.clusterCheckinInterval: 10000
 
 server:
   port: 8081
@@ -106,3 +109,43 @@ library:
     catalog-normalization-cron: "0 0 3 * * ?"
     daily-stock-report-cron: "0 0 8 * * ?"
     weekly-stock-report-cron: "0 0 9 ? * MON"
+
+  # ===== ЛР10: ключі ідемпотентності зберігаються добу, очищення раз на хвилину під ShedLock =====
+  idempotency:
+    retention: ${IDEMPOTENCY_RETENTION:24h}
+    cleanup:
+      cron: "0 * * * * *"
+      lock-at-most-for: 50s
+      lock-at-least-for: 20s
+
+# ===== ЛР10: шаблони стійкості для викликів partner-service =====
+resilience4j:
+  retry:
+    instances:
+      partner:
+        max-attempts: 3
+        wait-duration: 500ms
+        retry-exceptions:
+          - com.example.library_system.partner.PartnerUnavailableException
+        ignore-exceptions:
+          - com.example.library_system.partner.PartnerDataNotFoundException
+          - com.example.library_system.partner.PartnerCircuitOpenException
+  circuitbreaker:
+    instances:
+      partner:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 6
+        minimum-number-of-calls: 4
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 20s
+        permitted-number-of-calls-in-half-open-state: 2
+        automatic-transition-from-open-to-half-open-enabled: true
+        record-exceptions:
+          - com.example.library_system.partner.PartnerUnavailableException
+        ignore-exceptions:
+          - com.example.library_system.partner.PartnerDataNotFoundException
+
+# ===== ЛР10: у лозі видно, який інстанс узяв блокування, а який пропустив запуск =====
+logging:
+  level:
+    net.javacrumbs.shedlock: DEBUG

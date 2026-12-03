@@ -1,6 +1,7 @@
 package com.example.library_system.controller;
 
 import com.example.library_system.dto.PurchaseQuoteResponse;
+import com.example.library_system.partner.PartnerCircuitOpenException;
 import com.example.library_system.partner.PartnerDataNotFoundException;
 import com.example.library_system.partner.PartnerUnavailableException;
 import com.example.library_system.service.PartnerInfoService;
@@ -9,6 +10,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -64,6 +67,21 @@ class PartnerInfoControllerTest {
 
         mockMvc.perform(get("/api/books/1/purchase-quote"))
                 .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.status").value(503));
+                .andExpect(jsonPath("$.status").value(503))
+                .andExpect(jsonPath("$.reason").doesNotExist());
+    }
+
+    @Test
+    void circuitOpen_returns503WithExplanation() throws Exception {
+        CallNotPermittedException rejected =
+                CallNotPermittedException.createCallNotPermittedException(CircuitBreaker.ofDefaults("partner"));
+        when(partnerInfoService.purchaseQuote(1L))
+                .thenThrow(new PartnerCircuitOpenException("Зв'язок з партнером тимчасово призупинено", rejected));
+
+        mockMvc.perform(get("/api/books/1/purchase-quote"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.status").value(503))
+                .andExpect(jsonPath("$.reason").value("CIRCUIT_OPEN"))
+                .andExpect(jsonPath("$.message").value("Зв'язок з партнером тимчасово призупинено"));
     }
 }

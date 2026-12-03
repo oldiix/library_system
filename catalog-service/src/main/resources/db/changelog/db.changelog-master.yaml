@@ -9,3 +9,9 @@ databaseChangeLog:
       file: db/changelog/changes/004-create-quartz-tables.yaml
   - include:
       file: db/changelog/changes/005-create-stock-reports-table.yaml
+  - include:
+      file: db/changelog/changes/006-create-idempotency-records-table.yaml
+  - include:
+      file: db/changelog/changes/007-add-request-hash-to-idempotency-records.yaml
+  - include:
+      file: db/changelog/changes/008-create-shedlock-table.yaml

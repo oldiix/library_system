@@ -1,0 +1,65 @@
+databaseChangeLog:
+  - changeSet:
+      id: 006-create-idempotency-records-table
+      author: student
+      comment: Збережені відповіді на POST-запити з заголовком Idempotency-Key
+      changes:
+        - createTable:
+            tableName: idempotency_records
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: owner_name
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: idempotency_key
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: request_method
+                  type: VARCHAR(10)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: request_path
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: response_status
+                  type: INT
+              - column:
+                  name: response_content_type
+                  type: VARCHAR(100)
+              - column:
+                  name: response_body
+                  type: VARCHAR(4000)
+              - column:
+                  name: created_at
+                  type: DATETIME
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            tableName: idempotency_records
+            columnNames: owner_name, idempotency_key
+            constraintName: uk_idempotency_records_owner_key
+        - createIndex:
+            tableName: idempotency_records
+            indexName: idx_idempotency_records_created_at
+            columns:
+              - column:
+                  name: created_at

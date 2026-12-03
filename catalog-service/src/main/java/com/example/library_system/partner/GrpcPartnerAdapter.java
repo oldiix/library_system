@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 
 @Slf4j
-public class GrpcPartnerAdapter implements RatingLookup, OfferLookup, DiscountLookup {
+public class GrpcPartnerAdapter implements PartnerClient {
 
     private final PartnerCatalogGrpc.PartnerCatalogBlockingStub stub;
     private final Duration deadline;
