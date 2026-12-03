@@ -106,3 +106,15 @@ library:
     catalog-normalization-cron: "0 0 3 * * ?"
     daily-stock-report-cron: "0 0 8 * * ?"
     weekly-stock-report-cron: "0 0 9 ? * MON"
+
+# ===== ЛР10: шаблони стійкості для викликів partner-service =====
+resilience4j:
+  retry:
+    instances:
+      partner:
+        max-attempts: 3
+        wait-duration: 500ms
+        retry-exceptions:
+          - com.example.library_system.partner.PartnerUnavailableException
+        ignore-exceptions:
+          - com.example.library_system.partner.PartnerDataNotFoundException

@@ -12,7 +12,7 @@ import java.util.function.Supplier;
 
 @Slf4j
 @RequiredArgsConstructor
-public class HttpPartnerAdapter implements RatingLookup, OfferLookup, DiscountLookup {
+public class HttpPartnerAdapter implements PartnerClient {
 
     private final PartnerHttpApi partnerHttpApi;
 
