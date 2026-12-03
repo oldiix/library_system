@@ -65,6 +65,9 @@ spring:
       org.quartz.jobStore.tablePrefix: QRTZ_
       org.quartz.jobStore.misfireThreshold: 60000
       org.quartz.threadPool.threadCount: 3
+      # ЛР10: кілька інстансів каталогу на одних таблицях QRTZ_* — кожне спрацювання виконує лише один
+      org.quartz.jobStore.isClustered: true
+      org.quartz.jobStore.clusterCheckinInterval: 10000
 
 server:
   port: 8081
