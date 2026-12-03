@@ -26,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class IdempotencyStoreIntegrationTest {
 
     private static final String KEY = "order-7f3c";
+    private static final String HASH = "a".repeat(64);
 
     @Autowired
     private IdempotencyStore store;
@@ -40,7 +41,7 @@ class IdempotencyStoreIntegrationTest {
 
     @Test
     void reserveAndComplete_storedResponseIsFoundByOwnerAndKey() {
-        IdempotencyRecord reserved = store.reserve("alice", KEY, "POST", "/api/books").orElseThrow();
+        IdempotencyRecord reserved = store.reserve("alice", KEY, "POST", "/api/books", HASH).orElseThrow();
         store.complete(reserved, 201, "application/json", "{\"id\":42}");
 
         IdempotencyRecord stored = store.find("alice", KEY).orElseThrow();
@@ -49,12 +50,15 @@ class IdempotencyStoreIntegrationTest {
         assertThat(stored.getResponseStatus()).isEqualTo(201);
         assertThat(stored.getResponseBody()).isEqualTo("{\"id\":42}");
         assertThat(stored.getCreatedAt()).isEqualTo(LocalDateTime.of(2026, 12, 3, 12, 0));
+        assertThat(stored.getRequestHash()).isEqualTo(HASH);
+        assertThat(stored.matches(HASH)).isTrue();
+        assertThat(stored.matches("b".repeat(64))).isFalse();
     }
 
     @Test
     void sameKeyOfSameUser_canBeReservedOnlyOnce() {
-        Optional<IdempotencyRecord> first = store.reserve("alice", KEY, "POST", "/api/books");
-        Optional<IdempotencyRecord> second = store.reserve("alice", KEY, "POST", "/api/books");
+        Optional<IdempotencyRecord> first = store.reserve("alice", KEY, "POST", "/api/books", HASH);
+        Optional<IdempotencyRecord> second = store.reserve("alice", KEY, "POST", "/api/books", HASH);
 
         assertThat(first).isPresent();
         assertThat(second).isEmpty();
@@ -63,8 +67,8 @@ class IdempotencyStoreIntegrationTest {
 
     @Test
     void sameKeyOfDifferentUsers_areSeparateRecords() {
-        assertThat(store.reserve("alice", KEY, "POST", "/api/books")).isPresent();
-        assertThat(store.reserve("bob", KEY, "POST", "/api/books")).isPresent();
+        assertThat(store.reserve("alice", KEY, "POST", "/api/books", HASH)).isPresent();
+        assertThat(store.reserve("bob", KEY, "POST", "/api/books", HASH)).isPresent();
 
         assertThat(repository.count()).isEqualTo(2);
         assertThat(store.find("bob", KEY)).isPresent();
@@ -72,11 +76,11 @@ class IdempotencyStoreIntegrationTest {
 
     @Test
     void releasedKey_canBeUsedAgain() {
-        IdempotencyRecord reserved = store.reserve("alice", KEY, "POST", "/api/books").orElseThrow();
+        IdempotencyRecord reserved = store.reserve("alice", KEY, "POST", "/api/books", HASH).orElseThrow();
         store.release(reserved);
 
         assertThat(store.find("alice", KEY)).isEmpty();
-        assertThat(store.reserve("alice", KEY, "POST", "/api/books")).isPresent();
+        assertThat(store.reserve("alice", KEY, "POST", "/api/books", HASH)).isPresent();
     }
 
     @TestConfiguration
