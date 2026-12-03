@@ -8,6 +8,8 @@
 ![Maven](https://img.shields.io/badge/Maven-multi--module-C71A36?logo=apachemaven)
 ![RabbitMQ](https://img.shields.io/badge/RabbitMQ-4-FF6600?logo=rabbitmq&logoColor=white)
 ![gRPC](https://img.shields.io/badge/gRPC-1.68-244C5A)
+![Resilience4j](https://img.shields.io/badge/Resilience4j-2.3-8A2BE2)
+![ShedLock](https://img.shields.io/badge/ShedLock-6.2-555555)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 ![Coverage](https://img.shields.io/badge/coverage-%E2%89%A560%25-brightgreen)
 
@@ -32,6 +34,9 @@ simple web UI for managing authors and books, secured with Keycloak.
 - The catalog talks to `partner-service` through **ports and adapters**: a declarative HTTP client (`@HttpExchange`) or **gRPC**, selected by configuration; each service has its own `Dockerfile`
 - Explicit HTTP timeouts and per-call gRPC deadlines; partner errors are translated into `404` / `503`
 - Domain events go through **RabbitMQ**: published after commit, consumed idempotently, nothing lost while the consumer is down
+- Partner calls are wrapped in a **Resilience4j** decorator: retry of transient failures and a circuit breaker that answers `503` without calling an unhealthy partner
+- `POST /api/books` accepts an **`Idempotency-Key`**: a repeated request gets the stored response instead of creating a duplicate
+- Several catalog instances can share one database: **ShedLock** runs each `@Scheduled` job on one instance, Quartz runs in cluster mode
 
 ## Services
 
@@ -270,6 +275,65 @@ Exactly one adapter bean is created.
 The gRPC contract is `partner-contract/src/main/proto/partner_catalog.proto`
 (service `library.partner.v1.PartnerCatalog`: `GetRating`, `GetOffer`, `GetDiscount`).
 
+## Resilience
+
+### Retry and circuit breaker for partner calls
+
+`ResilientPartnerLookup` implements the same ports (`RatingLookup`, `OfferLookup`, `DiscountLookup`),
+wraps the selected adapter (`PartnerClient`, HTTP or gRPC) and is the `@Primary` bean, so services and
+controllers do not know about Resilience4j.
+
+```mermaid
+flowchart LR
+    S["PartnerInfoService<br/>ExternalCatalogClient"] --> R["ResilientPartnerLookup<br/>@Retry → @CircuitBreaker"]
+    R --> A["HttpPartnerAdapter / GrpcPartnerAdapter"] --> P["partner-service"]
+    R -.->|"circuit open"| F["PartnerCircuitOpenException → 503 CIRCUIT_OPEN"]
+```
+
+| Setting (`resilience4j.*.instances.partner`) | Value | Meaning |
+|---|---|---|
+| `retry.max-attempts` / `wait-duration` | `3` / `500ms` | Only `PartnerUnavailableException` (timeout, refused connection, 5xx, `UNAVAILABLE`, `DEADLINE_EXCEEDED`) is retried |
+| `circuitbreaker.sliding-window-size` / `minimum-number-of-calls` | `6` / `4` | Count-based window of the last calls |
+| `circuitbreaker.failure-rate-threshold` | `50` | The circuit opens when at least half of the calls failed |
+| `circuitbreaker.wait-duration-in-open-state` | `20s` | Calls are rejected without reaching the partner |
+| `circuitbreaker.permitted-number-of-calls-in-half-open-state` | `2` | Trial calls that close the circuit again |
+
+`PartnerDataNotFoundException` is neither retried nor counted as a failure. Every retry attempt and every
+state transition is logged (`Retry 'partner': attempt 1 failed …`, `CircuitBreaker 'partner': CLOSED -> OPEN`).
+
+| Situation | Response |
+|---|---|
+| Partner does not know the ISBN | `404` |
+| Partner unavailable after all retries | `503` `Партнер тимчасово недоступний` |
+| Circuit open | `503` with `"reason": "CIRCUIT_OPEN"` and an explanation |
+
+### Idempotency key for `POST /api/books`
+
+| Request | Result |
+|---|---|
+| No `Idempotency-Key` header | Processed as usual |
+| New key | Processed; the response is stored with a SHA-256 fingerprint of the body; `Idempotency-Replayed: false` |
+| Same key, same body | The stored response is returned, the controller is not called; `Idempotency-Replayed: true` |
+| Same key, different body | `422` |
+| Same key while the first request is still running | `409` |
+| Same key from another user | A separate request: keys are bound to the authenticated user |
+| `5xx` response or exception | Not stored, the key is released so the client can retry |
+
+Keys live in the `idempotency_records` table (unique `owner_name` + `idempotency_key`), so all catalog
+instances share them. `IdempotencyCleanupJob` removes keys older than `library.idempotency.retention`
+(`24h`, env `IDEMPOTENCY_RETENTION`).
+
+### Scheduled jobs on several instances
+
+| Mechanism | Shared state | Behavior |
+|---|---|---|
+| `@Scheduled` + **ShedLock** (`IdempotencyCleanupJob`, every minute) | `shedlock` table | One instance runs the job, the others log `Not executing … It's locked`; `lockAtLeastFor 20s`, `lockAtMostFor 50s`, database time |
+| **Quartz** jobs (stock reports, catalog normalization) | `QRTZ_*` tables, `isClustered: true` | Each trigger fires on one instance; a failed instance is detected by the others |
+
+To start a second instance from the IDE, copy the `LibrarySystemApplication` run configuration and set
+`SERVER_PORT=8091;SPRING_DOCKER_COMPOSE_ENABLED=false` (only the first instance manages the containers).
+Stop the second instance first.
+
 ## Getting Started
 
 **Requirements:** JDK 21, Docker Desktop.
@@ -315,6 +379,7 @@ Then run only `LibrarySystemApplication` from IntelliJ IDEA. Stop the containers
 |---|---|
 | Authors | `GET` `POST` `/api/authors`, `GET` `PUT` `DELETE` `/api/authors/{id}` |
 | Books | `GET` `POST` `/api/books`, `GET` `PUT` `DELETE` `/api/books/{id}`, `POST` `/api/books/{id}/copy` |
+| Idempotent create | `POST` `/api/books` with header `Idempotency-Key` — replays the stored response, `422` for another body, `409` while in progress |
 | Book details | `GET` `/api/books/{id}/details` — book + external rating + bookstore offer |
 | Partner data | `GET` `/api/books/{id}/partner-rating`, `GET` `/api/books/{id}/purchase-quote` — `404` if the partner does not know the ISBN, `503` if it is unavailable |
 | Current user | `GET` `/api/me` |
@@ -351,6 +416,8 @@ The build fails if line or instruction coverage of any module drops below **60%*
 | Custom annotations | `ValidBookCopiesTest`, `PostCreatedTest`, `CreateEndpointsTest`, `CurrentUserArgumentResolverTest`, `CurrentUserControllerTest`, `WebConfigTest` |
 | Aspects | `FeatureToggleAspectTest`, `FeaturePropertiesTest`, `FeatureToggleProxyTest`, `AuditAspectTest`, `AuditTrailTest`, `AuditProxyTest`, `AuditControllerTest`, `NormalizeInputAspectTest`, `DtoNormalizationTest`, `NormalizeInputProxyTest`, `SelfInvocationTest` |
 | Async | `AsyncConfigTest`, `AsyncExecutorThreadTest`, `LoggingAsyncExceptionHandlerTest`, `ParallelCallsTest`, `BookDetailsControllerTest`, `ExecutorRejectionTest`, `OverloadHandlingTest` |
+| Resilience | `ResilientPartnerLookupRetryTest`, `ResilientPartnerLookupCircuitBreakerTest` |
+| Idempotency and locking | `IdempotencyFilterTest`, `IdempotencyStoreIntegrationTest`, `IdempotencyCleanupJobTest`, `ShedLockTableIntegrationTest`, `MultiInstanceConfigurationTest` |
 | Partner ports and adapters | `HttpPartnerAdapterTest`, `GrpcPartnerAdapterTest`, `HttpClientsConfigTest`, `PartnerTransportConfigTest`, `PartnerInfoServiceTest`, `PartnerInfoControllerTest` |
 | Messaging (catalog) | `MessagingConfigTest`, `LibraryEventPublisherTest`, `BrokerEventRelayTest`, `AfterCommitPublicationTest`, `BrokerAddressTest` |
 | Messaging (consumer) | `MessagingConfigTest`, `LibraryEventHandlerTest`, `LibraryEventListenerTest`, `BrokerSettingsTest` |
@@ -375,6 +442,11 @@ gRPC calls are kept in a separate Postman collection **Library gRPC** (server `l
 without TLS, service definition imported from `partner_catalog.proto`), because Postman does not
 export gRPC requests to JSON.
 
+**Lab 10 - Resilience** creates a book with a generated `Idempotency-Key`, repeats it on both instances
+(`{{baseUrl}}` and `{{baseUrl2}}` = `http://localhost:8091`) and expects the same `id`, checks `422` for
+another body, a separate request for `bob` and a request without the key. The circuit-open request is
+manual: stop the partner, send `purchase-quote` twice, then expect `503` with `reason: CIRCUIT_OPEN`.
+
 ## Project Structure
 
 ```
@@ -387,14 +459,15 @@ library-repo/
 │   └── src/main/java/com/example/library_system/
 │       ├── aop/            # aspects and their annotations
 │       ├── audit/          # audit log storage
-│       ├── config/         # security, web, async, clock, partner HTTP client and transport selection
+│       ├── config/         # security, web, async, clock, partner transport, resilience logging, ShedLock
 │       ├── controller/     # REST controllers and overload handler
 │       ├── dto/            # request/response objects
 │       ├── entity/         # JPA entities
 │       ├── external/       # async client for book details
+│       ├── idempotency/    # Idempotency-Key filter, key storage and the ShedLock cleanup job
 │       ├── mapper/         # MapStruct mappers
 │       ├── messaging/      # domain events published to RabbitMQ after commit
-│       ├── partner/        # ports, HTTP and gRPC adapters, partner exceptions
+│       ├── partner/        # ports, resilient decorator, HTTP and gRPC adapters, partner exceptions
 │       ├── repository/     # Spring Data JPA repositories
 │       ├── scheduling/     # Quartz jobs, triggers and schedule synchronization
 │       ├── service/        # business logic
@@ -418,6 +491,7 @@ library-repo/
 - [x] Multi-module Maven structure: separate services, shared `common`, Dockerfiles
 - [x] Message broker: domain events through RabbitMQ, idempotent consumer, dead-letter queue
 - [x] Interservice communication: ports and adapters, declarative HTTP client, gRPC with deadlines, transport selection
+- [x] Resilience: retry and circuit breaker, idempotency key, ShedLock and Quartz cluster for several instances
 - [ ] Book loans and return reminders
 
 ## 👤 Author
