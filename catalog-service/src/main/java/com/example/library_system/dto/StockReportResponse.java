@@ -11,7 +11,9 @@ public record StockReportResponse(Long id,
                                   int threshold,
                                   int booksCount,
                                   String bookTitles,
-                                  LocalDateTime generatedAt) {
+                                  LocalDateTime generatedAt,
+                                  String createdBy,
+                                  String updatedBy) {
 
     public static StockReportResponse from(StockReport report) {
         return new StockReportResponse(
@@ -21,6 +23,8 @@ public record StockReportResponse(Long id,
                 report.getThreshold(),
                 report.getBooksCount(),
                 report.getBookTitles(),
-                report.getGeneratedAt());
+                report.getGeneratedAt(),
+                report.getCreatedBy(),
+                report.getUpdatedBy());
     }
 }
