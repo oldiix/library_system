@@ -83,6 +83,20 @@ class IdempotencyStoreIntegrationTest {
         assertThat(store.reserve("alice", KEY, "POST", "/api/books", HASH)).isPresent();
     }
 
+    @Test
+    void removeCreatedBefore_deletesOnlyOldKeys() {
+        IdempotencyRecord old = store.reserve("alice", "old-key", "POST", "/api/books", HASH).orElseThrow();
+        old.setCreatedAt(LocalDateTime.of(2026, 12, 1, 9, 0));
+        repository.save(old);
+        store.reserve("alice", KEY, "POST", "/api/books", HASH).orElseThrow();
+
+        int removed = store.removeCreatedBefore(LocalDateTime.of(2026, 12, 2, 12, 0));
+
+        assertThat(removed).isEqualTo(1);
+        assertThat(store.find("alice", "old-key")).isEmpty();
+        assertThat(store.find("alice", KEY)).isPresent();
+    }
+
     @TestConfiguration
     static class FixedClockConfig {
 
