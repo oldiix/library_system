@@ -34,7 +34,7 @@ class StockReportControllerTest {
 
         when(stockReportService.findAll()).thenReturn(List.of(new StockReportResponse(
                 1L, "weekly", LocalDate.of(2026, 10, 26), 3, 1, "Forest Song",
-                LocalDateTime.of(2026, 10, 26, 9, 0))));
+                LocalDateTime.of(2026, 10, 26, 9, 0), "system", "system")));
 
         ObjectMapper objectMapper = Jackson2ObjectMapperBuilder.json()
                 .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
