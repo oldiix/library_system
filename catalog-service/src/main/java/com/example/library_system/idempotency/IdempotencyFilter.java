@@ -19,6 +19,9 @@ import org.springframework.web.util.ContentCachingResponseWrapper;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.Map;
 import java.util.Optional;
 
@@ -57,23 +60,26 @@ public class IdempotencyFilter extends OncePerRequestFilter {
             return;
         }
         String owner = authentication.getName();
+        CachedBodyRequest cachedRequest = new CachedBodyRequest(request);
+        String requestHash = sha256(cachedRequest.body());
 
         Optional<IdempotencyRecord> existing = store.find(owner, key);
         if (existing.isPresent()) {
-            answerExisting(existing.get(), response);
+            answerExisting(existing.get(), requestHash, response);
             return;
         }
-        Optional<IdempotencyRecord> reserved = store.reserve(owner, key, request.getMethod(), path(request));
+        Optional<IdempotencyRecord> reserved =
+                store.reserve(owner, key, request.getMethod(), path(request), requestHash);
         if (reserved.isEmpty()) {
             Optional<IdempotencyRecord> concurrent = store.find(owner, key);
             if (concurrent.isPresent()) {
-                answerExisting(concurrent.get(), response);
+                answerExisting(concurrent.get(), requestHash, response);
             } else {
                 writeInProgress(response);
             }
             return;
         }
-        process(reserved.get(), request, response, chain);
+        process(reserved.get(), cachedRequest, response, chain);
     }
 
     private void process(IdempotencyRecord record, HttpServletRequest request, HttpServletResponse response,
@@ -102,7 +108,15 @@ public class IdempotencyFilter extends OncePerRequestFilter {
         wrapper.copyBodyToResponse();
     }
 
-    private void answerExisting(IdempotencyRecord record, HttpServletResponse response) throws IOException {
+    private void answerExisting(IdempotencyRecord record, String requestHash, HttpServletResponse response)
+            throws IOException {
+        if (!record.matches(requestHash)) {
+            log.warn("Idempotency-Key '{}' of '{}': reused with a different request body",
+                    record.getIdempotencyKey(), record.getOwnerName());
+            writeError(response, HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Цей " + KEY_HEADER + " уже використано з іншим тілом запиту; для нового запиту потрібен новий ключ");
+            return;
+        }
         if (!record.isCompleted()) {
             log.warn("Idempotency-Key '{}' of '{}': the first request is still in progress",
                     record.getIdempotencyKey(), record.getOwnerName());
@@ -133,6 +147,14 @@ public class IdempotencyFilter extends OncePerRequestFilter {
                 "status", status.value(),
                 "error", status.getReasonPhrase(),
                 "message", message)));
+    }
+
+    static String sha256(byte[] content) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is not available", impossible);
+        }
     }
 
     private static boolean isUser(Authentication authentication) {
