@@ -107,6 +107,14 @@ library:
     daily-stock-report-cron: "0 0 8 * * ?"
     weekly-stock-report-cron: "0 0 9 ? * MON"
 
+  # ===== ЛР10: ключі ідемпотентності зберігаються добу, очищення раз на хвилину під ShedLock =====
+  idempotency:
+    retention: ${IDEMPOTENCY_RETENTION:24h}
+    cleanup:
+      cron: "0 * * * * *"
+      lock-at-most-for: 50s
+      lock-at-least-for: 20s
+
 # ===== ЛР10: шаблони стійкості для викликів partner-service =====
 resilience4j:
   retry:
@@ -133,3 +141,8 @@ resilience4j:
           - com.example.library_system.partner.PartnerUnavailableException
         ignore-exceptions:
           - com.example.library_system.partner.PartnerDataNotFoundException
+
+# ===== ЛР10: у лозі видно, який інстанс узяв блокування, а який пропустив запуск =====
+logging:
+  level:
+    net.javacrumbs.shedlock: DEBUG

@@ -5,6 +5,7 @@ import com.example.library_system.repository.IdempotencyRecordRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -48,5 +49,10 @@ public class IdempotencyStore {
 
     public void release(IdempotencyRecord record) {
         repository.deleteById(record.getId());
+    }
+
+    @Transactional
+    public int removeCreatedBefore(LocalDateTime threshold) {
+        return repository.deleteCreatedBefore(threshold);
     }
 }
