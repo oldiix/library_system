@@ -118,3 +118,18 @@ resilience4j:
           - com.example.library_system.partner.PartnerUnavailableException
         ignore-exceptions:
           - com.example.library_system.partner.PartnerDataNotFoundException
+          - com.example.library_system.partner.PartnerCircuitOpenException
+  circuitbreaker:
+    instances:
+      partner:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 6
+        minimum-number-of-calls: 4
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 20s
+        permitted-number-of-calls-in-half-open-state: 2
+        automatic-transition-from-open-to-half-open-enabled: true
+        record-exceptions:
+          - com.example.library_system.partner.PartnerUnavailableException
+        ignore-exceptions:
+          - com.example.library_system.partner.PartnerDataNotFoundException
