@@ -4,8 +4,11 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.envers.Audited;
+import org.hibernate.envers.NotAudited;
 
 @Entity
+@Audited
 @Table(name = "books")
 @Getter
 @Setter
@@ -25,6 +28,7 @@ public class Book extends Auditable {
     @Column(name = "publication_year")
     private Integer publicationYear;
 
+    @NotAudited
     @Column(name = "available_copies", nullable = false)
     private Integer availableCopies;
 
