@@ -22,7 +22,6 @@ import org.springframework.core.io.FileSystemResource;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 
 @Configuration
 public class BookImportJobConfig {
@@ -65,13 +64,13 @@ public class BookImportJobConfig {
 
     @Bean
     @StepScope
-    public FlatFileItemReader<BookImportRow> bookImportReader(BookImportProperties properties,
+    public FlatFileItemReader<BookImportRow> bookImportReader(ImportFileResolver importFileResolver,
                                                               @Value("#{jobParameters['fileName']}") String fileName) {
         DelimitedLineTokenizer tokenizer = new DelimitedLineTokenizer();
         tokenizer.setNames(BookImportRow.COLUMNS);
         return new FlatFileItemReaderBuilder<BookImportRow>()
                 .name("bookImportReader")
-                .resource(new FileSystemResource(Path.of(properties.directory()).resolve(fileName)))
+                .resource(new FileSystemResource(importFileResolver.resolve(fileName)))
                 .encoding(StandardCharsets.UTF_8.name())
                 .linesToSkip(1)
                 .lineMapper((line, lineNumber) -> toRow(tokenizer.tokenize(line), lineNumber))
