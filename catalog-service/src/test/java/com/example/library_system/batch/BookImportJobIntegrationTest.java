@@ -1,9 +1,12 @@
 package com.example.library_system.batch;
 
+import com.example.library_system.auditing.SecurityAuditorAware;
+import com.example.library_system.config.JpaAuditingConfig;
 import com.example.library_system.entity.Book;
 import com.example.library_system.repository.BookRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.batch.core.BatchStatus;
 import org.springframework.batch.core.JobExecution;
 import org.springframework.batch.core.JobParameters;
@@ -18,6 +21,8 @@ import org.springframework.boot.autoconfigure.batch.BatchAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -38,12 +43,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @ImportAutoConfiguration(BatchAutoConfiguration.class)
 @Import({BookImportJobConfig.class, BookImportProcessor.class, BookImportStepListener.class,
-        BookImportJobIntegrationTest.TestConfig.class})
+        ImportIdentityListener.class, BookImportSkipListener.class,
+        JpaAuditingConfig.class, SecurityAuditorAware.class, BookImportJobIntegrationTest.TestConfig.class})
 @TestPropertySource(properties = {
         "library.import.directory=src/test/resources/imports",
         "library.import.chunk-size=2",
+        "library.import.skip-limit=5",
+        "library.import.identity=import:books",
         "spring.batch.job.enabled=false"
 })
+@ExtendWith(OutputCaptureExtension.class)
 @SuppressWarnings("SpringJavaInjectionPointsAutowiringInspection")
 class BookImportJobIntegrationTest {
 
@@ -65,7 +74,7 @@ class BookImportJobIntegrationTest {
     void cleanUp() {
         jobRepositoryTestUtils.removeJobExecutions();
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
-        jdbc.update("DELETE FROM books WHERE isbn LIKE '978-966-01-03%'");
+        jdbc.update("DELETE FROM books WHERE isbn LIKE '978-966-01-03%' OR isbn LIKE '978-966-01-02%'");
         jdbc.update("UPDATE books SET available_copies = 3 WHERE isbn = '978-966-01-0002-8'");
         jdbc.update("DELETE FROM books_aud");
         jdbc.update("DELETE FROM revinfo");
@@ -114,6 +123,51 @@ class BookImportJobIntegrationTest {
                 .toJobParameters());
 
         assertThat(execution.getStatus()).isEqualTo(BatchStatus.FAILED);
+    }
+
+    @Test
+    void invalidRowsAreSkippedAndLoggedWithLineNumberAndReason(CapturedOutput output) throws Exception {
+        JobExecution execution = jobLauncherTestUtils.launchJob(new JobParametersBuilder()
+                .addString(BookImportJobConfig.FILE_NAME, "books-with-errors.csv")
+                .toJobParameters());
+
+        assertThat(execution.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        StepExecution step = execution.getStepExecutions().iterator().next();
+        assertThat(step.getWriteCount()).isEqualTo(2);
+        assertThat(step.getReadSkipCount()).isEqualTo(1);
+        assertThat(step.getProcessSkipCount()).isEqualTo(4);
+        assertThat(step.getSkipCount()).isEqualTo(5);
+        assertThat(bookRepository.findByIsbn("978-966-01-0211-4")).hasSize(1);
+        assertThat(bookRepository.findByIsbn("978-966-01-0217-6")).hasSize(1);
+        assertThat(output).contains(
+                "line 3 skipped: не заповнено поле «назва книги»",
+                "line 4 skipped: поле «рік видання» має бути цілим числом, а не 'abc'",
+                "line 5 skipped: очікувалось 6 колонок, а знайдено 5",
+                "line 6 skipped: автора 'Іван Невідомий' немає в каталозі",
+                "line 7 skipped: кількість примірників -3 поза межами");
+    }
+
+    @Test
+    void tooManyInvalidRows_failTheImport() throws Exception {
+        JobExecution execution = jobLauncherTestUtils.launchJob(new JobParametersBuilder()
+                .addString(BookImportJobConfig.FILE_NAME, "books-too-many-errors.csv")
+                .toJobParameters());
+
+        assertThat(execution.getStatus()).isEqualTo(BatchStatus.FAILED);
+        assertThat(execution.getAllFailureExceptions())
+                .anySatisfy(failure -> assertThat(failure).hasStackTraceContaining("Skip limit"));
+    }
+
+    @Test
+    void importedChangesAreAuditedAsTheImportIdentity() throws Exception {
+        jobLauncherTestUtils.launchJob(parameters(1));
+
+        Book created = bookRepository.findByIsbn("978-966-01-0301-5").get(0);
+        Book updated = bookRepository.findByIsbn("978-966-01-0002-8").get(0);
+        assertThat(created.getCreatedBy()).isEqualTo("import:books");
+        assertThat(updated.getUpdatedBy()).isEqualTo("import:books");
+        assertThat(new JdbcTemplate(dataSource).queryForList("SELECT DISTINCT username FROM revinfo", String.class))
+                .containsExactly("import:books");
     }
 
     private static JobParameters parameters(long attempt) {
