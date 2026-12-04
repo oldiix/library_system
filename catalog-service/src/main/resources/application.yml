@@ -122,10 +122,12 @@ library:
     daily-stock-report-cron: "0 0 8 * * ?"
     weekly-stock-report-cron: "0 0 9 ? * MON"
 
-  # ===== ЛР11: імпорт книг із CSV — папка з файлами і розмір chunk =====
+  # ===== ЛР11: імпорт книг із CSV — папка, розмір chunk, ліміт пропусків і службовий користувач =====
   import:
     directory: ${IMPORT_DIRECTORY:imports}
     chunk-size: ${IMPORT_CHUNK_SIZE:5}
+    skip-limit: ${IMPORT_SKIP_LIMIT:10}
+    identity: import:books
 
   # ===== ЛР10: ключі ідемпотентності зберігаються добу, очищення раз на хвилину під ShedLock =====
   idempotency:

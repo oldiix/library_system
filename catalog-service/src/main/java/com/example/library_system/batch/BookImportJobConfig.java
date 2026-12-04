@@ -11,6 +11,7 @@ import org.springframework.batch.core.step.builder.StepBuilder;
 import org.springframework.batch.item.data.RepositoryItemWriter;
 import org.springframework.batch.item.data.builder.RepositoryItemWriterBuilder;
 import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.FlatFileParseException;
 import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
 import org.springframework.batch.item.file.transform.DelimitedLineTokenizer;
 import org.springframework.batch.item.file.transform.FieldSet;
@@ -44,13 +45,21 @@ public class BookImportJobConfig {
                                FlatFileItemReader<BookImportRow> bookImportReader,
                                BookImportProcessor bookImportProcessor,
                                RepositoryItemWriter<Book> bookImportWriter,
-                               BookImportStepListener bookImportStepListener) {
+                               BookImportStepListener bookImportStepListener,
+                               ImportIdentityListener importIdentityListener,
+                               BookImportSkipListener bookImportSkipListener) {
         return new StepBuilder(STEP_NAME, jobRepository)
                 .<BookImportRow, Book>chunk(properties.chunkSize(), transactionManager)
                 .reader(bookImportReader)
                 .processor(bookImportProcessor)
                 .writer(bookImportWriter)
+                .listener(importIdentityListener)
                 .listener(bookImportStepListener)
+                .faultTolerant()
+                .skip(InvalidImportRowException.class)
+                .skip(FlatFileParseException.class)
+                .skipLimit(properties.skipLimit())
+                .listener(bookImportSkipListener)
                 .build();
     }
 
