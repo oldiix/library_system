@@ -9,5 +9,7 @@ public interface BookRepository extends JpaRepository<Book, Long> {
 
     boolean existsByAuthorId(Long authorId);
 
+    List<Book> findByIsbn(String isbn);
+
     List<Book> findByAvailableCopiesLessThanEqualOrderByTitleAsc(Integer threshold);
 }
