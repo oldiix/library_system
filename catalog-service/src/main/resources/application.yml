@@ -21,6 +21,14 @@ spring:
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.yaml
 
+  # ===== ЛР11: Spring Batch — таблиці BATCH_* створює Liquibase, задачі запускаються лише на вимогу =====
+  batch:
+    jdbc:
+      initialize-schema: never
+    job:
+      enabled: ${BATCH_RUN_ON_STARTUP:false}
+      name: bookImportJob
+
   # ===== ЛР1: контейнери MySQL і Keycloak стартують разом із застосунком =====
   docker:
     compose:
@@ -113,6 +121,11 @@ library:
     catalog-normalization-cron: "0 0 3 * * ?"
     daily-stock-report-cron: "0 0 8 * * ?"
     weekly-stock-report-cron: "0 0 9 ? * MON"
+
+  # ===== ЛР11: імпорт книг із CSV — папка з файлами і розмір chunk =====
+  import:
+    directory: ${IMPORT_DIRECTORY:imports}
+    chunk-size: ${IMPORT_CHUNK_SIZE:5}
 
   # ===== ЛР10: ключі ідемпотентності зберігаються добу, очищення раз на хвилину під ShedLock =====
   idempotency:
