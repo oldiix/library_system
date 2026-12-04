@@ -1,0 +1,96 @@
+databaseChangeLog:
+  - changeSet:
+      id: 009-add-audit-columns
+      author: student
+      comment: Хто і коли створив та востаннє змінив авторів, книги і звіти (Spring Data Auditing)
+      changes:
+        - addColumn:
+            tableName: authors
+            columns:
+              - column:
+                  name: created_at
+                  type: DATETIME
+              - column:
+                  name: created_by
+                  type: VARCHAR(100)
+              - column:
+                  name: updated_at
+                  type: DATETIME
+              - column:
+                  name: updated_by
+                  type: VARCHAR(100)
+        - addColumn:
+            tableName: books
+            columns:
+              - column:
+                  name: created_at
+                  type: DATETIME
+              - column:
+                  name: created_by
+                  type: VARCHAR(100)
+              - column:
+                  name: updated_at
+                  type: DATETIME
+              - column:
+                  name: updated_by
+                  type: VARCHAR(100)
+        - addColumn:
+            tableName: stock_reports
+            columns:
+              - column:
+                  name: created_at
+                  type: DATETIME
+              - column:
+                  name: created_by
+                  type: VARCHAR(100)
+              - column:
+                  name: updated_at
+                  type: DATETIME
+              - column:
+                  name: updated_by
+                  type: VARCHAR(100)
+        - update:
+            tableName: authors
+            columns:
+              - column:
+                  name: created_at
+                  valueComputed: CURRENT_TIMESTAMP
+              - column:
+                  name: created_by
+                  value: migration
+              - column:
+                  name: updated_at
+                  valueComputed: CURRENT_TIMESTAMP
+              - column:
+                  name: updated_by
+                  value: migration
+        - update:
+            tableName: books
+            columns:
+              - column:
+                  name: created_at
+                  valueComputed: CURRENT_TIMESTAMP
+              - column:
+                  name: created_by
+                  value: migration
+              - column:
+                  name: updated_at
+                  valueComputed: CURRENT_TIMESTAMP
+              - column:
+                  name: updated_by
+                  value: migration
+        - update:
+            tableName: stock_reports
+            columns:
+              - column:
+                  name: created_at
+                  valueComputed: CURRENT_TIMESTAMP
+              - column:
+                  name: created_by
+                  value: migration
+              - column:
+                  name: updated_at
+                  valueComputed: CURRENT_TIMESTAMP
+              - column:
+                  name: updated_by
+                  value: migration

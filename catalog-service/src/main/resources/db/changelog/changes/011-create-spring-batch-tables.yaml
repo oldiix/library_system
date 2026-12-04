@@ -1,0 +1,329 @@
+databaseChangeLog:
+  - changeSet:
+      id: 011-create-spring-batch-tables
+      author: student
+      comment: Таблиці Spring Batch 5 (метадані запусків імпорту), схема як у schema-mysql.sql
+      changes:
+        - createTable:
+            tableName: BATCH_JOB_INSTANCE
+            columns:
+              - column:
+                  name: JOB_INSTANCE_ID
+                  type: BIGINT
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: VERSION
+                  type: BIGINT
+              - column:
+                  name: JOB_NAME
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: JOB_KEY
+                  type: VARCHAR(32)
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            tableName: BATCH_JOB_INSTANCE
+            columnNames: JOB_NAME, JOB_KEY
+            constraintName: JOB_INST_UN
+        - createTable:
+            tableName: BATCH_JOB_EXECUTION
+            columns:
+              - column:
+                  name: JOB_EXECUTION_ID
+                  type: BIGINT
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: VERSION
+                  type: BIGINT
+              - column:
+                  name: JOB_INSTANCE_ID
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: CREATE_TIME
+                  type: DATETIME(6)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: START_TIME
+                  type: DATETIME(6)
+              - column:
+                  name: END_TIME
+                  type: DATETIME(6)
+              - column:
+                  name: STATUS
+                  type: VARCHAR(10)
+              - column:
+                  name: EXIT_CODE
+                  type: VARCHAR(2500)
+              - column:
+                  name: EXIT_MESSAGE
+                  type: VARCHAR(2500)
+              - column:
+                  name: LAST_UPDATED
+                  type: DATETIME(6)
+        - addForeignKeyConstraint:
+            constraintName: JOB_INST_EXEC_FK
+            baseTableName: BATCH_JOB_EXECUTION
+            baseColumnNames: JOB_INSTANCE_ID
+            referencedTableName: BATCH_JOB_INSTANCE
+            referencedColumnNames: JOB_INSTANCE_ID
+        - createTable:
+            tableName: BATCH_JOB_EXECUTION_PARAMS
+            columns:
+              - column:
+                  name: JOB_EXECUTION_ID
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: PARAMETER_NAME
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: PARAMETER_TYPE
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: PARAMETER_VALUE
+                  type: VARCHAR(2500)
+              - column:
+                  name: IDENTIFYING
+                  type: CHAR(1)
+                  constraints:
+                    nullable: false
+        - addForeignKeyConstraint:
+            constraintName: JOB_EXEC_PARAMS_FK
+            baseTableName: BATCH_JOB_EXECUTION_PARAMS
+            baseColumnNames: JOB_EXECUTION_ID
+            referencedTableName: BATCH_JOB_EXECUTION
+            referencedColumnNames: JOB_EXECUTION_ID
+        - createTable:
+            tableName: BATCH_STEP_EXECUTION
+            columns:
+              - column:
+                  name: STEP_EXECUTION_ID
+                  type: BIGINT
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: VERSION
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: STEP_NAME
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: JOB_EXECUTION_ID
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: CREATE_TIME
+                  type: DATETIME(6)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: START_TIME
+                  type: DATETIME(6)
+              - column:
+                  name: END_TIME
+                  type: DATETIME(6)
+              - column:
+                  name: STATUS
+                  type: VARCHAR(10)
+              - column:
+                  name: COMMIT_COUNT
+                  type: BIGINT
+              - column:
+                  name: READ_COUNT
+                  type: BIGINT
+              - column:
+                  name: FILTER_COUNT
+                  type: BIGINT
+              - column:
+                  name: WRITE_COUNT
+                  type: BIGINT
+              - column:
+                  name: READ_SKIP_COUNT
+                  type: BIGINT
+              - column:
+                  name: WRITE_SKIP_COUNT
+                  type: BIGINT
+              - column:
+                  name: PROCESS_SKIP_COUNT
+                  type: BIGINT
+              - column:
+                  name: ROLLBACK_COUNT
+                  type: BIGINT
+              - column:
+                  name: EXIT_CODE
+                  type: VARCHAR(2500)
+              - column:
+                  name: EXIT_MESSAGE
+                  type: VARCHAR(2500)
+              - column:
+                  name: LAST_UPDATED
+                  type: DATETIME(6)
+        - addForeignKeyConstraint:
+            constraintName: JOB_EXEC_STEP_FK
+            baseTableName: BATCH_STEP_EXECUTION
+            baseColumnNames: JOB_EXECUTION_ID
+            referencedTableName: BATCH_JOB_EXECUTION
+            referencedColumnNames: JOB_EXECUTION_ID
+        - createTable:
+            tableName: BATCH_STEP_EXECUTION_CONTEXT
+            columns:
+              - column:
+                  name: STEP_EXECUTION_ID
+                  type: BIGINT
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: SHORT_CONTEXT
+                  type: VARCHAR(2500)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: SERIALIZED_CONTEXT
+                  type: CLOB
+        - addForeignKeyConstraint:
+            constraintName: STEP_EXEC_CTX_FK
+            baseTableName: BATCH_STEP_EXECUTION_CONTEXT
+            baseColumnNames: STEP_EXECUTION_ID
+            referencedTableName: BATCH_STEP_EXECUTION
+            referencedColumnNames: STEP_EXECUTION_ID
+        - createTable:
+            tableName: BATCH_JOB_EXECUTION_CONTEXT
+            columns:
+              - column:
+                  name: JOB_EXECUTION_ID
+                  type: BIGINT
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: SHORT_CONTEXT
+                  type: VARCHAR(2500)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: SERIALIZED_CONTEXT
+                  type: CLOB
+        - addForeignKeyConstraint:
+            constraintName: JOB_EXEC_CTX_FK
+            baseTableName: BATCH_JOB_EXECUTION_CONTEXT
+            baseColumnNames: JOB_EXECUTION_ID
+            referencedTableName: BATCH_JOB_EXECUTION
+            referencedColumnNames: JOB_EXECUTION_ID
+  - changeSet:
+      id: 011-create-spring-batch-sequences-mysql
+      author: student
+      dbms: mysql
+      comment: У MySQL лічильники Spring Batch — це таблиці з одним рядком
+      changes:
+        - createTable:
+            tableName: BATCH_STEP_EXECUTION_SEQ
+            columns:
+              - column:
+                  name: ID
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: UNIQUE_KEY
+                  type: CHAR(1)
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            tableName: BATCH_STEP_EXECUTION_SEQ
+            columnNames: UNIQUE_KEY
+            constraintName: BATCH_STEP_EXECUTION_SEQ_UN
+        - insert:
+            tableName: BATCH_STEP_EXECUTION_SEQ
+            columns:
+              - column:
+                  name: ID
+                  valueNumeric: 0
+              - column:
+                  name: UNIQUE_KEY
+                  value: '0'
+        - createTable:
+            tableName: BATCH_JOB_EXECUTION_SEQ
+            columns:
+              - column:
+                  name: ID
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: UNIQUE_KEY
+                  type: CHAR(1)
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            tableName: BATCH_JOB_EXECUTION_SEQ
+            columnNames: UNIQUE_KEY
+            constraintName: BATCH_JOB_EXECUTION_SEQ_UN
+        - insert:
+            tableName: BATCH_JOB_EXECUTION_SEQ
+            columns:
+              - column:
+                  name: ID
+                  valueNumeric: 0
+              - column:
+                  name: UNIQUE_KEY
+                  value: '0'
+        - createTable:
+            tableName: BATCH_JOB_SEQ
+            columns:
+              - column:
+                  name: ID
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: UNIQUE_KEY
+                  type: CHAR(1)
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            tableName: BATCH_JOB_SEQ
+            columnNames: UNIQUE_KEY
+            constraintName: BATCH_JOB_SEQ_UN
+        - insert:
+            tableName: BATCH_JOB_SEQ
+            columns:
+              - column:
+                  name: ID
+                  valueNumeric: 0
+              - column:
+                  name: UNIQUE_KEY
+                  value: '0'
+  - changeSet:
+      id: 011-create-spring-batch-sequences-h2
+      author: student
+      dbms: h2
+      comment: У H2 (тести) лічильники Spring Batch — це послідовності
+      changes:
+        - createSequence:
+            sequenceName: BATCH_STEP_EXECUTION_SEQ
+        - createSequence:
+            sequenceName: BATCH_JOB_EXECUTION_SEQ
+        - createSequence:
+            sequenceName: BATCH_JOB_SEQ

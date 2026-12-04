@@ -1,0 +1,9 @@
+databaseChangeLog:
+  - changeSet:
+      id: 013-h2-restart-author-ids
+      author: student
+      dbms: h2
+      comment: Тестові автори з 003 вставлені з явними id 1 і 2; у H2 лічильник id треба зсунути, щоб нові автори не конфліктували з ними
+      changes:
+        - sql:
+            sql: ALTER TABLE authors ALTER COLUMN id RESTART WITH 1000
