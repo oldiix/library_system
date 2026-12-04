@@ -43,7 +43,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @ImportAutoConfiguration(BatchAutoConfiguration.class)
 @Import({BookImportJobConfig.class, BookImportProcessor.class, BookImportStepListener.class,
-        ImportIdentityListener.class, BookImportSkipListener.class,
+        ImportIdentityListener.class, BookImportSkipListener.class, ImportFileResolver.class,
         JpaAuditingConfig.class, SecurityAuditorAware.class, BookImportJobIntegrationTest.TestConfig.class})
 @TestPropertySource(properties = {
         "library.import.directory=src/test/resources/imports",
