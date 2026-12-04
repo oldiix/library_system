@@ -1,0 +1,123 @@
+databaseChangeLog:
+  - changeSet:
+      id: 012-create-book-db-versions-table
+      author: student
+      dbms: mysql
+      comment: ЛР11 (п. 14*) — версії книг, які записує сама база тригерами, незалежно від застосунку
+      changes:
+        - createTable:
+            tableName: book_db_versions
+            columns:
+              - column:
+                  name: version_id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: book_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: version_no
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: operation
+                  type: VARCHAR(10)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: title
+                  type: VARCHAR(255)
+              - column:
+                  name: isbn
+                  type: VARCHAR(20)
+              - column:
+                  name: publication_year
+                  type: INT
+              - column:
+                  name: available_copies
+                  type: INT
+              - column:
+                  name: author_id
+                  type: BIGINT
+              - column:
+                  name: changed_by
+                  type: VARCHAR(100)
+              - column:
+                  name: db_user
+                  type: VARCHAR(100)
+              - column:
+                  name: changed_at
+                  type: DATETIME(6)
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            tableName: book_db_versions
+            columnNames: book_id, version_no
+            constraintName: uk_book_db_versions_book_version
+
+  - changeSet:
+      id: 012-create-book-version-function-and-triggers
+      author: student
+      dbms: mysql
+      comment: Функція next_book_version і тригери AFTER INSERT / UPDATE / DELETE на books
+      changes:
+        - sql:
+            splitStatements: false
+            stripComments: false
+            sql: |
+              CREATE FUNCTION next_book_version(p_book_id BIGINT) RETURNS INT
+              READS SQL DATA
+              BEGIN
+                  DECLARE next_version INT;
+                  SELECT COALESCE(MAX(version_no), 0) + 1 INTO next_version
+                  FROM book_db_versions
+                  WHERE book_id = p_book_id;
+                  RETURN next_version;
+              END
+        - sql:
+            splitStatements: false
+            stripComments: false
+            sql: |
+              CREATE TRIGGER books_after_insert AFTER INSERT ON books
+              FOR EACH ROW
+              INSERT INTO book_db_versions (book_id, version_no, operation, title, isbn, publication_year, available_copies, author_id, changed_by, db_user, changed_at)
+              VALUES (NEW.id, next_book_version(NEW.id), 'INSERT', NEW.title, NEW.isbn, NEW.publication_year, NEW.available_copies, NEW.author_id, NEW.updated_by, CURRENT_USER(), NOW(6))
+        - sql:
+            splitStatements: false
+            stripComments: false
+            sql: |
+              CREATE TRIGGER books_after_update AFTER UPDATE ON books
+              FOR EACH ROW
+              BEGIN
+                  IF NOT (NEW.title <=> OLD.title
+                          AND NEW.isbn <=> OLD.isbn
+                          AND NEW.publication_year <=> OLD.publication_year
+                          AND NEW.available_copies <=> OLD.available_copies
+                          AND NEW.author_id <=> OLD.author_id) THEN
+                      INSERT INTO book_db_versions (book_id, version_no, operation, title, isbn, publication_year, available_copies, author_id, changed_by, db_user, changed_at)
+                      VALUES (NEW.id, next_book_version(NEW.id), 'UPDATE', NEW.title, NEW.isbn, NEW.publication_year, NEW.available_copies, NEW.author_id, NEW.updated_by, CURRENT_USER(), NOW(6));
+                  END IF;
+              END
+        - sql:
+            splitStatements: false
+            stripComments: false
+            sql: |
+              CREATE TRIGGER books_after_delete AFTER DELETE ON books
+              FOR EACH ROW
+              INSERT INTO book_db_versions (book_id, version_no, operation, title, isbn, publication_year, available_copies, author_id, changed_by, db_user, changed_at)
+              VALUES (OLD.id, next_book_version(OLD.id), 'DELETE', OLD.title, OLD.isbn, OLD.publication_year, OLD.available_copies, OLD.author_id, OLD.updated_by, CURRENT_USER(), NOW(6))
+      rollback:
+        - sql:
+            sql: DROP TRIGGER IF EXISTS books_after_delete
+        - sql:
+            sql: DROP TRIGGER IF EXISTS books_after_update
+        - sql:
+            sql: DROP TRIGGER IF EXISTS books_after_insert
+        - sql:
+            sql: DROP FUNCTION IF EXISTS next_book_version
