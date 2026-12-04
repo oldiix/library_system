@@ -10,6 +10,8 @@
 ![gRPC](https://img.shields.io/badge/gRPC-1.68-244C5A)
 ![Resilience4j](https://img.shields.io/badge/Resilience4j-2.3-8A2BE2)
 ![ShedLock](https://img.shields.io/badge/ShedLock-6.2-555555)
+![Spring Batch](https://img.shields.io/badge/Spring%20Batch-5.2-6DB33F?logo=spring)
+![Envers](https://img.shields.io/badge/Hibernate%20Envers-history-59666C?logo=hibernate)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 ![Coverage](https://img.shields.io/badge/coverage-%E2%89%A560%25-brightgreen)
 
@@ -37,6 +39,9 @@ simple web UI for managing authors and books, secured with Keycloak.
 - Partner calls are wrapped in a **Resilience4j** decorator: retry of transient failures and a circuit breaker that answers `503` without calling an unhealthy partner
 - `POST /api/books` accepts an **`Idempotency-Key`**: a repeated request gets the stored response instead of creating a duplicate
 - Several catalog instances can share one database: **ShedLock** runs each `@Scheduled` job on one instance, Quartz runs in cluster mode
+- **Data auditing**: authors, books and stock reports record who and when created and last changed them (Spring Data Auditing, user from the `SecurityContext`, `system` without a user)
+- **Version history** of authors and books with **Hibernate Envers** and an admin history endpoint; books are additionally versioned by **MySQL triggers**
+- **CSV book import** with **Spring Batch**: chunk processing, create/update/filter, skip of invalid rows with a limit, own `import:books` identity, `202` + status, `409` for a repeated file, protection from path traversal
 
 ## Services
 
@@ -334,6 +339,88 @@ To start a second instance from the IDE, copy the `LibrarySystemApplication` run
 `SERVER_PORT=8091;SPRING_DOCKER_COMPOSE_ENABLED=false` (only the first instance manages the containers).
 Stop the second instance first.
 
+## Auditing and Import
+
+### Who and when: audit fields
+
+`Author`, `Book` and `StockReport` extend `Auditable` (`@MappedSuperclass` with `AuditingEntityListener`):
+`createdAt`, `createdBy`, `updatedAt`, `updatedBy` are filled by Spring Data before every insert and update.
+They are returned by the API as read-only fields and cannot be set by a client.
+
+| Who changes the data | `createdBy` / `updatedBy` |
+|---|---|
+| A user with a JWT (Postman) or an OIDC login (UI) | `preferred_username`, e.g. `alice` |
+| No user in the `SecurityContext` (Quartz job) | `system` |
+| The CSV import | `import:books` |
+| Rows that existed before Liquibase `009` | `migration` |
+
+### Version history: Hibernate Envers
+
+`Author` and `Book` are `@Audited`. Every transaction is a revision in `revinfo` (number, time and the
+user from the same `SecurityContext`); versions are stored in `authors_aud` and `books_aud` (`revtype`
+0 / 1 / 2 = created / updated / deleted; the state of a deleted row is kept).
+
+`Book.availableCopies` is `@NotAudited`: it is an operational counter that changes with every loan
+and return, its history has no value for "who changed the catalog data", and auditing it would create a
+revision for every stock movement. A change of the counter alone does not create a revision.
+
+| Endpoint (ADMIN) | Result |
+|---|---|
+| `GET /api/books/{id}/history` | versions: `revision`, `change` (`CREATED` / `UPDATED` / `DELETED`), `changedBy`, `changedAt`, `changedFields`, book data |
+| `GET /api/authors/{id}/history` | the same for an author |
+| `GET /api/books/{id}/db-versions` | versions written by MySQL triggers (see below) |
+
+### Versioning with MySQL triggers (task 14*)
+
+Liquibase `012` (MySQL only) creates `book_db_versions`, the function `next_book_version(book_id)` and
+the triggers `books_after_insert`, `books_after_update` (only when a value changed) and
+`books_after_delete`. MySQL runs with `--log-bin-trust-function-creators=1` so that the application user
+may create them.
+
+| | Envers | Triggers |
+|---|---|---|
+| Changes made outside the application | not seen | recorded (`db_user`, e.g. `root@localhost`) |
+| Application user | exact, from the `SecurityContext` | only the stored `updated_by` |
+| Field selection | `@NotAudited` | explicit column list (includes `available_copies`) |
+| Portability and tests | any database, tested on H2 | MySQL dialect only |
+
+### CSV import with Spring Batch
+
+```mermaid
+flowchart LR
+    API["POST /api/imports/books<br/>202 + executionId"] --> L["async launcher<br/>book-import-*"]
+    L --> R["FlatFileItemReader<br/>imports/*.csv"] --> P["BookImportProcessor<br/>validate, create / update / null"] --> W["RepositoryItemWriter<br/>saveAll per chunk"] --> DB[("books")]
+    P -.->|"invalid row"| S["skip + log line N: reason"]
+    API -.-> ST["GET /api/imports/{id}<br/>read / write / filter / skip"]
+```
+
+```csv
+isbn,title,publicationYear,availableCopies,authorFirstName,authorLastName
+978-966-01-0201-6,Гайдамаки,1841,2,Тарас,Шевченко
+```
+
+| Setting (`library.import.*`) | Default | Meaning |
+|---|---|---|
+| `directory` (`IMPORT_DIRECTORY`) | `imports` | the only folder files are read from |
+| `chunk-size` (`IMPORT_CHUNK_SIZE`) | `5` | rows per transaction |
+| `skip-limit` (`IMPORT_SKIP_LIMIT`) | `10` | invalid rows allowed before the import fails |
+| `identity` | `import:books` | the user the import writes as |
+
+| Situation | Result |
+|---|---|
+| New ISBN | book created (`write`) |
+| Existing ISBN with other data | book updated (`write`) |
+| Existing ISBN, nothing changed | processor returns `null` (`filter`) |
+| Invalid row (empty title, year `abc`, unknown author, wrong column count…) | skipped, `Import: line N skipped: reason` |
+| More invalid rows than `skip-limit` | import `FAILED` |
+| Same file name and SHA-256 content again | `409` with `previousExecutionId`; `?force=true` starts a deliberate repeat |
+| `../`, `\`, absolute path, not `.csv` | `400`, nothing is read |
+| No such file | `404` |
+
+Spring Batch (`BATCH_*`), Envers (`revinfo`, `*_aud`), audit columns and the triggers are created by
+Liquibase (`spring.batch.jdbc.initialize-schema: never`, `ddl-auto: validate`). Sample files:
+`catalog-service/imports/books-2026-12.csv`, `books-with-errors.csv`, `books-too-many-errors.csv`.
+
 ## Getting Started
 
 **Requirements:** JDK 21, Docker Desktop.
@@ -385,6 +472,8 @@ Then run only `LibrarySystemApplication` from IntelliJ IDEA. Stop the containers
 | Current user | `GET` `/api/me` |
 | Audit log | `GET` `/api/audit` (ADMIN only) |
 | Stock reports | `GET` `/api/reports/stock` (ADMIN only) |
+| History | `GET` `/api/books/{id}/history`, `GET` `/api/authors/{id}/history`, `GET` `/api/books/{id}/db-versions` (ADMIN only) |
+| CSV import | `POST` `/api/imports/books` `{"fileName": "…"}` (`?force=true`) → `202`; `GET` `/api/imports/{executionId}` (ADMIN only) |
 
 All catalog endpoints require `Authorization: Bearer <token>`.
 
@@ -417,6 +506,8 @@ The build fails if line or instruction coverage of any module drops below **60%*
 | Aspects | `FeatureToggleAspectTest`, `FeaturePropertiesTest`, `FeatureToggleProxyTest`, `AuditAspectTest`, `AuditTrailTest`, `AuditProxyTest`, `AuditControllerTest`, `NormalizeInputAspectTest`, `DtoNormalizationTest`, `NormalizeInputProxyTest`, `SelfInvocationTest` |
 | Async | `AsyncConfigTest`, `AsyncExecutorThreadTest`, `LoggingAsyncExceptionHandlerTest`, `ParallelCallsTest`, `BookDetailsControllerTest`, `ExecutorRejectionTest`, `OverloadHandlingTest` |
 | Resilience | `ResilientPartnerLookupRetryTest`, `ResilientPartnerLookupCircuitBreakerTest` |
+| Auditing and history | `SecurityAuditorAwareTest`, `AuditFieldsIntegrationTest`, `EnversHistoryIntegrationTest`, `HistoryServiceIntegrationTest`, `HistoryControllerTest`, `BookDbVersioningMigrationTest`, `BookDbVersionServiceTest`, `BookDbVersionControllerTest` |
+| CSV import (Spring Batch) | `BookImportProcessorTest`, `BookImportJobIntegrationTest`, `BookImportSkipListenerTest`, `ImportIdentityListenerTest`, `ImportFileResolverTest`, `BookImportServiceIntegrationTest`, `BookImportControllerTest` |
 | Idempotency and locking | `IdempotencyFilterTest`, `IdempotencyStoreIntegrationTest`, `IdempotencyCleanupJobTest`, `ShedLockTableIntegrationTest`, `MultiInstanceConfigurationTest` |
 | Partner ports and adapters | `HttpPartnerAdapterTest`, `GrpcPartnerAdapterTest`, `HttpClientsConfigTest`, `PartnerTransportConfigTest`, `PartnerInfoServiceTest`, `PartnerInfoControllerTest` |
 | Messaging (catalog) | `MessagingConfigTest`, `LibraryEventPublisherTest`, `BrokerEventRelayTest`, `AfterCommitPublicationTest`, `BrokerAddressTest` |
@@ -447,6 +538,13 @@ export gRPC requests to JSON.
 another body, a separate request for `bob` and a request without the key. The circuit-open request is
 manual: stop the partner, send `purchase-quote` twice, then expect `503` with `reason: CIRCUIT_OPEN`.
 
+**Lab 11 - Auditing** checks audit fields (`migration`, the creator from the token, a forged `createdBy`
+is ignored, `system` for the Quartz report), the Envers history of a book and an author (ADMIN only,
+`403` for `bob`, `404` for an unknown book), the CSV import (`202` or `409` for the same file, status
+counters, forced repeat, skipped rows, `400` for path traversal, `404` for a missing file) and the
+versions written by MySQL triggers. The trigger demo needs one manual step: an `UPDATE` of the book
+directly in MySQL between the requests.
+
 ## Project Structure
 
 ```
@@ -456,13 +554,16 @@ library-repo/
 ├── common/                 # shared DTOs (records only, no Spring)
 ├── catalog-service/        # main application, port 8081
 │   ├── Dockerfile
+│   ├── imports/            # CSV files for the book import
 │   └── src/main/java/com/example/library_system/
 │       ├── aop/            # aspects and their annotations
-│       ├── audit/          # audit log storage
+│       ├── audit/          # audit log storage (Lab 4 action log)
+│       ├── auditing/       # AuditorAware from the SecurityContext, Envers revision listener
+│       ├── batch/          # Spring Batch CSV import: job, processor, listeners, safe file resolver
 │       ├── config/         # security, web, async, clock, partner transport, resilience logging, ShedLock
 │       ├── controller/     # REST controllers and overload handler
 │       ├── dto/            # request/response objects
-│       ├── entity/         # JPA entities
+│       ├── entity/         # JPA entities, Auditable base class, Envers revision entity
 │       ├── external/       # async client for book details
 │       ├── idempotency/    # Idempotency-Key filter, key storage and the ShedLock cleanup job
 │       ├── mapper/         # MapStruct mappers
@@ -492,6 +593,7 @@ library-repo/
 - [x] Message broker: domain events through RabbitMQ, idempotent consumer, dead-letter queue
 - [x] Interservice communication: ports and adapters, declarative HTTP client, gRPC with deadlines, transport selection
 - [x] Resilience: retry and circuit breaker, idempotency key, ShedLock and Quartz cluster for several instances
+- [x] Auditing: audit fields, Envers history, MySQL trigger versioning, Spring Batch CSV import
 - [ ] Book loans and return reminders
 
 ## 👤 Author
