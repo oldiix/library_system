@@ -2555,6 +2555,1394 @@
           "response": []
         }
       ]
+    },
+    {
+      "name": "Lab 11 - Auditing",
+      "item": [
+        {
+          "name": "Manual - DB triggers",
+          "item": [
+            {
+              "name": "DB versions - create book",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                      "pm.collectionVariables.set(\"dbVersionBookId\", pm.response.json().id);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\r\n  \"title\": \"Сон\",\r\n  \"isbn\": \"978-966-01-0310-7\",\r\n  \"publicationYear\": 1844,\r\n  \"availableCopies\": 3,\r\n  \"authorId\": 1\r\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/books",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "books"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "DB versions - change copies",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"Only the number of copies changed\", () => {",
+                      "    pm.expect(pm.response.json().availableCopies).to.eql(1);",
+                      "    pm.expect(pm.response.json().title).to.eql(\"Сон\");",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\r\n  \"title\": \"Сон\",\r\n  \"isbn\": \"978-966-01-0310-7\",\r\n  \"publicationYear\": 1844,\r\n  \"availableCopies\": 1,\r\n  \"authorId\": 1\r\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/books/{{dbVersionBookId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "books",
+                    "{{dbVersionBookId}}"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "DB versions - read (ADMIN)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"Database recorded every change, including the one made outside the app\", () => {",
+                      "    const versions = pm.response.json();",
+                      "    pm.expect(versions.map(v => v.operation)).to.eql([\"INSERT\", \"UPDATE\", \"UPDATE\"]);",
+                      "    pm.expect(versions.map(v => v.versionNo)).to.eql([1, 2, 3]);",
+                      "});",
+                      "pm.test(\"Change of copies is in the database versions\", () => {",
+                      "    const versions = pm.response.json();",
+                      "    pm.expect(versions[0].availableCopies).to.eql(3);",
+                      "    pm.expect(versions[1].availableCopies).to.eql(1);",
+                      "});",
+                      "pm.test(\"Change from the MySQL console is visible with its database user\", () => {",
+                      "    const last = pm.response.json()[2];",
+                      "    pm.expect(last.title).to.eql(\"Сон (комедія)\");",
+                      "    pm.expect(last.dbUser).to.include(\"root\");",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/books/{{dbVersionBookId}}/db-versions",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "books",
+                    "{{dbVersionBookId}}",
+                    "db-versions"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "DB versions - compare with Envers history",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"Envers sees only the creation\", () => {",
+                      "    const versions = pm.response.json();",
+                      "    pm.expect(versions).to.have.lengthOf(1);",
+                      "    pm.expect(versions[0].change).to.eql(\"CREATED\");",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/books/{{dbVersionBookId}}/history",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "books",
+                    "{{dbVersionBookId}}",
+                    "history"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "DB versions - delete book",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/books/{{dbVersionBookId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "books",
+                    "{{dbVersionBookId}}"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "DB versions - forbidden for USER (bob)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Only ADMIN can read database versions\", () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{userToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/books/{{dbVersionBookId}}/db-versions",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "books",
+                    "{{dbVersionBookId}}",
+                    "db-versions"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "DB versions - unknown book (404)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/books/999999/db-versions",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "books",
+                    "999999",
+                    "db-versions"
+                  ]
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "Book 1 - audit fields from migration",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Existing book got audit fields from the migration\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.createdBy).to.eql(\"migration\");",
+                  "    pm.expect(body.updatedBy).to.eql(\"migration\");",
+                  "    pm.expect(body.createdAt).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"firstName\": \"Іван\", \"lastName\": \"Франко\", \"country\": \"Україна\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/books/1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "books",
+                "1"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create author - createdBy from token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Creator comes from the token\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.createdBy).to.eql(\"alice\");",
+                  "    pm.expect(body.updatedBy).to.eql(\"alice\");",
+                  "    pm.expect(body.createdAt).to.be.a(\"string\");",
+                  "});",
+                  "pm.collectionVariables.set(\"auditAuthorId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"firstName\": \"Іван\", \"lastName\": \"Франко\", \"country\": \"Україна\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/authors",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "authors"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update author - updatedBy and updatedAt",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Last change is recorded\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.updatedBy).to.eql(\"alice\");",
+                  "    pm.expect(new Date(body.updatedAt).getTime()).to.be.at.least(new Date(body.createdAt).getTime());",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"firstName\": \"Іван\",\r\n  \"lastName\": \"Франко\",\r\n  \"country\": \"Австро-Угорщина\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/authors/{{auditAuthorId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "authors",
+                "{{auditAuthorId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update author - createdBy cannot be forged",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Audit fields from the request body are ignored\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.createdBy).to.eql(\"alice\");",
+                  "    pm.expect(body.updatedBy).to.eql(\"alice\");",
+                  "    pm.expect(body.createdAt).to.not.include(\"2000-01-01\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"firstName\": \"Іван\",\r\n  \"lastName\": \"Франко\",\r\n  \"country\": \"Україна\",\r\n  \"createdBy\": \"hacker\",\r\n  \"createdAt\": \"2000-01-01T00:00:00\",\r\n  \"updatedBy\": \"hacker\"\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/authors/{{auditAuthorId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "authors",
+                "{{auditAuthorId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Stock reports - change without user is system",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Report changed by the Quartz job is audited as system\", () => {",
+                  "    const reports = pm.response.json();",
+                  "    const bySystem = reports.filter(r => r.updatedBy === \"system\");",
+                  "    pm.expect(bySystem.length).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/reports/stock",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "stock"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete audit author",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/authors/{{auditAuthorId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "authors",
+                "{{auditAuthorId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "History - create book",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"historyBookId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"title\": \"Лісова пісня\", \"isbn\": \"978-966-01-0110-2\", \"publicationYear\": 1911, \"availableCopies\": 3, \"authorId\": 1 }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/books",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "books"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "History - change title",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Title is changed\", () => {",
+                  "    pm.expect(pm.response.json().title).to.eql(\"Лісова пісня (нове видання)\");",
+                  "});",
+                  "pm.test(\"Change is audited\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.createdBy).to.eql(\"alice\");",
+                  "    pm.expect(body.updatedBy).to.eql(\"alice\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"title\": \"Лісова пісня (нове видання)\",\r\n  \"isbn\": \"978-966-01-0110-2\",\r\n  \"publicationYear\": 1911,\r\n  \"availableCopies\": 3,\r\n  \"authorId\": 1\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/books/{{historyBookId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "books",
+                "{{historyBookId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "History - change copies only",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Current number of copies is saved\", () => {",
+                  "    pm.expect(pm.response.json().availableCopies).to.eql(1);",
+                  "});",
+                  "pm.test(\"Only the copies counter changed\", () => {",
+                  "    pm.expect(pm.response.json().title).to.eql(\"Лісова пісня (нове видання)\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"title\": \"Лісова пісня (нове видання)\",\r\n  \"isbn\": \"978-966-01-0110-2\",\r\n  \"publicationYear\": 1911,\r\n  \"availableCopies\": 1,\r\n  \"authorId\": 1\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/books/{{historyBookId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "books",
+                "{{historyBookId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "History - delete book",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/books/{{historyBookId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "books",
+                "{{historyBookId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "History - book versions (ADMIN)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Every version has type, author and time\", () => {",
+                  "    const versions = pm.response.json();",
+                  "    pm.expect(versions.map(v => v.change)).to.eql([\"CREATED\", \"UPDATED\", \"DELETED\"]);",
+                  "    versions.forEach(v => {",
+                  "        pm.expect(v.changedBy).to.eql(\"alice\");",
+                  "        pm.expect(v.changedAt).to.be.a(\"string\");",
+                  "    });",
+                  "});",
+                  "pm.test(\"Only the title changed in the update, copies are not audited\", () => {",
+                  "    pm.expect(pm.response.json()[1].changedFields).to.eql([\"title\"]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/books/{{historyBookId}}/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "books",
+                "{{historyBookId}}",
+                "history"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "History - author versions (ADMIN)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Author history from creation to deletion\", () => {",
+                  "    const versions = pm.response.json();",
+                  "    pm.expect(versions[0].change).to.eql(\"CREATED\");",
+                  "    pm.expect(versions[versions.length - 1].change).to.eql(\"DELETED\");",
+                  "    pm.expect(versions[1].changedFields).to.include(\"country\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/authors/{{auditAuthorId}}/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "authors",
+                "{{auditAuthorId}}",
+                "history"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "History - forbidden for USER (bob)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Only ADMIN can read history\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/books/{{historyBookId}}/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "books",
+                "{{historyBookId}}",
+                "history"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "History - unknown book 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/books/999999/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "books",
+                "999999",
+                "history"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "History - book created before auditing",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Book from before auditing has no history yet\", () => pm.expect(pm.response.json()).to.eql([]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/books/1/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "books",
+                "1",
+                "history"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Import - find imported book",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const book = pm.response.json().find(b => b.isbn === \"978-966-01-0211-4\");",
+                  "pm.test(\"Imported book exists\", () => pm.expect(book).to.not.be.undefined);",
+                  "pm.collectionVariables.set(\"importedBookId\", book.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/books",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "books"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Import - history shows import",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"History revision author is the import\", () => {",
+                  "    const first = pm.response.json()[0];",
+                  "    pm.expect(first.change).to.eql(\"CREATED\");",
+                  "    pm.expect(first.changedBy).to.eql(\"import:books\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/books/{{importedBookId}}/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "books",
+                "{{importedBookId}}",
+                "history"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Import - start (202)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Import is accepted, or the same file was already imported\", () => {",
+                  "    pm.expect(pm.response.code).to.be.oneOf([202, 409]);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "if (pm.response.code === 202) {",
+                  "    pm.test(\"Execution id and status location are returned\", () => {",
+                  "        pm.expect(body.executionId).to.be.a(\"number\");",
+                  "        pm.expect(pm.response.headers.get(\"Location\")).to.eql(\"/api/imports/\" + body.executionId);",
+                  "    });",
+                  "    pm.collectionVariables.set(\"importExecutionId\", body.executionId);",
+                  "} else {",
+                  "    pm.collectionVariables.set(\"importExecutionId\", body.previousExecutionId);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"fileName\": \"books-2026-12.csv\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/imports/books",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "imports",
+                "books"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Import - status with counters",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Import finished with counters\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.status).to.eql(\"COMPLETED\");",
+                  "    [\"readCount\", \"writeCount\", \"filterCount\", \"skipCount\"].forEach(c => pm.expect(body[c]).to.be.a(\"number\"));",
+                  "    pm.expect(body.launchedBy).to.eql(\"alice\");",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 3000);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/imports/{{importExecutionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "imports",
+                "{{importExecutionId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Import - same file again (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409 Conflict\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Previous execution and hint are returned\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.previousExecutionId).to.eql(Number(pm.collectionVariables.get(\"importExecutionId\")));",
+                  "    pm.expect(body.hint).to.eql(\"force=true\");",
+                  "    pm.expect(body.message).to.include(\"уже імпортовано\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"fileName\": \"books-2026-12.csv\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/imports/books",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "imports",
+                "books"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Import - forced repeat (202)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 202\", () => pm.response.to.have.status(202));",
+                  "pm.test(\"Forced run is a new execution\", () => pm.expect(pm.response.json().forced).to.be.true);",
+                  "pm.collectionVariables.set(\"forcedExecutionId\", pm.response.json().executionId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"fileName\": \"books-2026-12.csv\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/imports/books?force=true",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "imports",
+                "books"
+              ],
+              "query": [
+                {
+                  "key": "force",
+                  "value": "true"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Import - file with errors (202)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 202 Accepted\", () => pm.response.to.have.status(202));",
+                  "pm.collectionVariables.set(\"errorsExecutionId\", pm.response.json().executionId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"fileName\": \"books-with-errors.csv\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/imports/books?force=true",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "imports",
+                "books"
+              ],
+              "query": [
+                {
+                  "key": "force",
+                  "value": "true"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Import - file with errors (status with skips)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Import completed despite invalid rows\", () => {",
+                  "    pm.expect(pm.response.json().status).to.eql(\"COMPLETED\");",
+                  "});",
+                  "pm.test(\"Invalid rows are skipped and counted\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.skipCount).to.eql(5);",
+                  "    pm.expect(body.readSkipCount).to.eql(1);",
+                  "    pm.expect(body.processSkipCount).to.eql(4);",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 3000);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/imports/{{errorsExecutionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "imports",
+                "{{errorsExecutionId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Import - path traversal (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Path outside the import folder is rejected\", () => {",
+                  "    pm.expect(pm.response.json().message).to.include(\"Недопустиме ім'я файлу\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"fileName\": \"../../src/main/resources/application.yml\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/imports/books",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "imports",
+                "books"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Import - missing file (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"Message names the missing file\", () => {",
+                  "    pm.expect(pm.response.json().message).to.include(\"no-such-file.csv\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"fileName\": \"no-such-file.csv\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/imports/books",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "imports",
+                "books"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Import - forbidden for USER (bob)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Only ADMIN can start an import\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"fileName\": \"books-2026-12.csv\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/imports/books",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "imports",
+                "books"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Import - unknown execution (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"Unknown execution is explained\", () => {",
+                  "    pm.expect(pm.response.json().message).to.include(\"999999\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/imports/999999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "imports",
+                "999999"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
     }
   ],
   "auth": {
@@ -2662,6 +4050,34 @@
     },
     {
       "key": "baseUrl2",
+      "value": ""
+    },
+    {
+      "key": "auditAuthorId",
+      "value": ""
+    },
+    {
+      "key": "historyBookId",
+      "value": ""
+    },
+    {
+      "key": "importedBookId",
+      "value": ""
+    },
+    {
+      "key": "importExecutionId",
+      "value": ""
+    },
+    {
+      "key": "forcedExecutionId",
+      "value": ""
+    },
+    {
+      "key": "errorsExecutionId",
+      "value": ""
+    },
+    {
+      "key": "dbVersionBookId",
       "value": ""
     }
   ]
