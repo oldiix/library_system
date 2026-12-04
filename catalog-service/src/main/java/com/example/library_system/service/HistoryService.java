@@ -8,7 +8,6 @@ import com.example.library_system.entity.LibraryRevision;
 import com.example.library_system.repository.AuthorRepository;
 import com.example.library_system.repository.BookRepository;
 import jakarta.persistence.EntityManager;
-import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.envers.AuditReaderFactory;
 import org.hibernate.envers.RevisionType;
@@ -32,9 +31,7 @@ import java.util.Objects;
 @Transactional(readOnly = true)
 public class HistoryService {
 
-    @PersistenceContext
-    private EntityManager entityManager;
-
+    private final EntityManager entityManager;
     private final BookRepository bookRepository;
     private final AuthorRepository authorRepository;
     private final Clock clock;
