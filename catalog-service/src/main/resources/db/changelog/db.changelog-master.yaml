@@ -25,3 +25,7 @@ databaseChangeLog:
       file: db/changelog/changes/012-create-book-db-versioning-triggers.yaml
   - include:
       file: db/changelog/changes/013-h2-restart-author-ids.yaml
+  - include:
+      file: db/changelog/changes/014-create-book-orders.yaml
+  - include:
+      file: db/changelog/changes/015-create-generated-documents.yaml

@@ -7,6 +7,8 @@ import lombok.Setter;
 import org.hibernate.envers.Audited;
 import org.hibernate.envers.NotAudited;
 
+import java.math.BigDecimal;
+
 @Entity
 @Audited
 @Table(name = "books")
@@ -31,6 +33,9 @@ public class Book extends Auditable {
     @NotAudited
     @Column(name = "available_copies", nullable = false)
     private Integer availableCopies;
+
+    @Column(name = "price", precision = 10, scale = 2)
+    private BigDecimal price;
 
     @ManyToOne
     @JoinColumn(name = "author_id", nullable = false)
