@@ -36,12 +36,18 @@ spring:
     suffix: .ftlh
     charset: UTF-8
     settings:
+      incompatible_improvements: 2.3.34
       template_exception_handler: rethrow
       locale: uk_UA
       time_zone: Europe/Kyiv
       log_template_exceptions: false
       wrap_unchecked_exceptions: true
       fallback_on_null_loop_variable: false
+
+  # ===== ЛР12: потоковий CSV-експорт може тривати довше за типовий тайм-аут асинхронного запиту =====
+  mvc:
+    async:
+      request-timeout: 10m
 
   # ===== ЛР1: контейнери MySQL і Keycloak стартують разом із застосунком =====
   docker:
@@ -148,6 +154,15 @@ library:
     font-family: DejaVu Sans
     regular-font: fonts/DejaVuSans.ttf
     bold-font: fonts/DejaVuSans-Bold.ttf
+
+  # ===== ЛР12: звіти — зона і мова друку з конфігурації, ліміт рядків PDF-звіту, шаблон рахунку =====
+  reports:
+    time-zone: Europe/Kyiv
+    locale: uk-UA
+    max-rows: ${REPORT_MAX_ROWS:500}
+    csv-page-size: ${REPORT_CSV_PAGE_SIZE:500}
+    invoice-template: ${INVOICE_TEMPLATE:documents/invoice.ftlh}
+    issuer: Бібліотека «Library System»
 
   # ===== ЛР10: ключі ідемпотентності зберігаються добу, очищення раз на хвилину під ShedLock =====
   idempotency:
