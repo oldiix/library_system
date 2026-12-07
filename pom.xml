@@ -44,6 +44,8 @@
         <resilience4j.version>2.3.0</resilience4j.version>
         <!-- ЛР10: ShedLock для блокування запланованих задач між інстансами -->
         <shedlock.version>6.2.0</shedlock.version>
+        <!-- ЛР12: openhtmltopdf (форк io.github, PDFBox 3) — HTML+CSS у PDF; остання версія на Maven Central -->
+        <openhtmltopdf.version>1.1.65</openhtmltopdf.version>
     </properties>
 
     <!-- Тут лише версії: модуль отримає залежність, тільки якщо сам її оголосить (без версії) -->
@@ -96,6 +98,13 @@
                 <groupId>net.javacrumbs.shedlock</groupId>
                 <artifactId>shedlock-provider-jdbc-template</artifactId>
                 <version>${shedlock.version}</version>
+            </dependency>
+
+            <!-- ЛР12: рендеринг HTML у PDF (потрібен лише catalog-service) -->
+            <dependency>
+                <groupId>io.github.openhtmltopdf</groupId>
+                <artifactId>openhtmltopdf-pdfbox</artifactId>
+                <version>${openhtmltopdf.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
