@@ -29,6 +29,20 @@ spring:
       enabled: ${BATCH_RUN_ON_STARTUP:false}
       name: bookImportJob
 
+  # ===== ЛР12: FreeMarker лише для документів (не для MVC-сторінок); помилка шаблону — виняток, а не текст у документі =====
+  freemarker:
+    enabled: false
+    template-loader-path: classpath:/templates/
+    suffix: .ftlh
+    charset: UTF-8
+    settings:
+      template_exception_handler: rethrow
+      locale: uk_UA
+      time_zone: Europe/Kyiv
+      log_template_exceptions: false
+      wrap_unchecked_exceptions: true
+      fallback_on_null_loop_variable: false
+
   # ===== ЛР1: контейнери MySQL і Keycloak стартують разом із застосунком =====
   docker:
     compose:
@@ -128,6 +142,12 @@ library:
     chunk-size: ${IMPORT_CHUNK_SIZE:5}
     skip-limit: ${IMPORT_SKIP_LIMIT:10}
     identity: import:books
+
+  # ===== ЛР12: PDF-документи — вбудований шрифт з кирилицею (перевіряється під час старту) =====
+  documents:
+    font-family: DejaVu Sans
+    regular-font: fonts/DejaVuSans.ttf
+    bold-font: fonts/DejaVuSans-Bold.ttf
 
   # ===== ЛР10: ключі ідемпотентності зберігаються добу, очищення раз на хвилину під ShedLock =====
   idempotency:
