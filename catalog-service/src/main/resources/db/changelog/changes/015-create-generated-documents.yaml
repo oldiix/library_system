@@ -1,0 +1,74 @@
+databaseChangeLog:
+  - property:
+      name: document.blob.type
+      value: LONGBLOB
+      dbms: mysql
+  - property:
+      name: document.blob.type
+      value: BLOB
+      dbms: h2
+
+  - changeSet:
+      id: 015-create-generated-documents
+      author: student
+      comment: Видані PDF-документи зберігаються і повертаються повторно без нової генерації (ідемпотентність)
+      changes:
+        - createTable:
+            tableName: generated_documents
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: document_type
+                  type: VARCHAR(40)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: source_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: source_version
+                  type: VARCHAR(40)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: file_name
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: content
+                  type: ${document.blob.type}
+                  constraints:
+                    nullable: false
+              - column:
+                  name: sha256
+                  type: CHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: size_bytes
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at_utc
+                  type: DATETIME
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_by
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            tableName: generated_documents
+            columnNames: document_type, source_id, source_version
+            constraintName: uq_generated_documents_source
