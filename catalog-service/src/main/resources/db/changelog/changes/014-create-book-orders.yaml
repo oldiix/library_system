@@ -1,0 +1,157 @@
+databaseChangeLog:
+  - changeSet:
+      id: 014-add-book-price
+      author: student
+      comment: Ціна книги в гривнях; при замовленні копіюється в рядок замовлення (snapshot)
+      changes:
+        - addColumn:
+            tableName: books
+            columns:
+              - column:
+                  name: price
+                  type: DECIMAL(10,2)
+        - addColumn:
+            tableName: books_aud
+            columns:
+              - column:
+                  name: price
+                  type: DECIMAL(10,2)
+        - update:
+            tableName: books
+            columns:
+              - column:
+                  name: price
+                  valueNumeric: 250.00
+            where: price IS NULL
+
+  - changeSet:
+      id: 014-create-book-orders
+      author: student
+      comment: Замовлення клієнта; час зберігається в UTC, суми і знижка порахована в Java під час оформлення
+      changes:
+        - createTable:
+            tableName: book_orders
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: customer
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: ordered_at_utc
+                  type: DATETIME
+                  constraints:
+                    nullable: false
+              - column:
+                  name: currency
+                  type: VARCHAR(3)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: total_quantity
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: subtotal
+                  type: DECIMAL(12,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: discount_percent
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: discount_amount
+                  type: DECIMAL(12,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: total
+                  type: DECIMAL(12,2)
+                  constraints:
+                    nullable: false
+        - createIndex:
+            tableName: book_orders
+            indexName: idx_book_orders_customer
+            columns:
+              - column:
+                  name: customer
+
+  - changeSet:
+      id: 014-create-book-order-lines
+      author: student
+      comment: Рядки замовлення зберігають назву, автора і ціну на момент замовлення, тому документ не зміниться після редагування книги
+      changes:
+        - createTable:
+            tableName: book_order_lines
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: order_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_book_order_lines_order
+                    references: book_orders(id)
+              - column:
+                  name: line_no
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: book_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: title
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: isbn
+                  type: VARCHAR(50)
+              - column:
+                  name: author_name
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: unit_price
+                  type: DECIMAL(10,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: quantity
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: line_total
+                  type: DECIMAL(12,2)
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            tableName: book_order_lines
+            columnNames: order_id, line_no
+            constraintName: uq_book_order_lines_order_line

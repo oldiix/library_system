@@ -12,6 +12,8 @@
 ![ShedLock](https://img.shields.io/badge/ShedLock-6.2-555555)
 ![Spring Batch](https://img.shields.io/badge/Spring%20Batch-5.2-6DB33F?logo=spring)
 ![Envers](https://img.shields.io/badge/Hibernate%20Envers-history-59666C?logo=hibernate)
+![FreeMarker](https://img.shields.io/badge/FreeMarker-2.3.34-326CAC)
+![openhtmltopdf](https://img.shields.io/badge/openhtmltopdf-1.1.65-B22222)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 ![Coverage](https://img.shields.io/badge/coverage-%E2%89%A560%25-brightgreen)
 
@@ -42,6 +44,10 @@ simple web UI for managing authors and books, secured with Keycloak.
 - **Data auditing**: authors, books and stock reports record who and when created and last changed them (Spring Data Auditing, user from the `SecurityContext`, `system` without a user)
 - **Version history** of authors and books with **Hibernate Envers** and an admin history endpoint; books are additionally versioned by **MySQL triggers**
 - **CSV book import** with **Spring Batch**: chunk processing, create/update/filter, skip of invalid rows with a limit, own `import:books` identity, `202` + status, `409` for a repeated file, protection from path traversal
+- **Book orders** with a price snapshot per line, stock reservation under a row lock and a quantity discount calculated in Java (5% from 3 copies, 10% from 5)
+- **PDF documents** with **FreeMarker** and **openhtmltopdf**: an invoice for the order owner, an admin catalog report with page numbers, a repeated table header and a row limit, and a stock report PDF stored once and returned unchanged on every later request
+- Embedded **DejaVu Sans** font (Cyrillic) checked on startup; dates, zone and number format come from configuration, not from the server
+- **Streaming CSV export** of the whole catalog for spreadsheets: keyset pages from the database, UTF-8 BOM, `;` separator, protection from CSV formula injection
 
 ## Services
 
@@ -419,7 +425,42 @@ isbn,title,publicationYear,availableCopies,authorFirstName,authorLastName
 
 Spring Batch (`BATCH_*`), Envers (`revinfo`, `*_aud`), audit columns and the triggers are created by
 Liquibase (`spring.batch.jdbc.initialize-schema: never`, `ddl-auto: validate`). Sample files:
-`catalog-service/imports/books-2026-12.csv`, `books-with-errors.csv`, `books-too-many-errors.csv`.
+`catalog-service/imports/books-2026-12.csv`, `books-with-errors.csv`, `books-too-many-errors.csv`,
+`books-catalog-demo.csv` (120 valid books for a multi-page report).
+
+## Reporting (PDF and CSV)
+
+```mermaid
+flowchart LR
+    E["entity<br/>BookOrder / Book / StockReport"] --> V["view in Java<br/>InvoiceView, BooksReportView, StockReportView<br/>dates in Europe/Kyiv, money 1 234,50"]
+    V --> F["FreeMarker<br/>documents/*.ftlh + _style.ftlh"] --> H["XHTML"] --> P["openhtmltopdf<br/>DejaVu Sans embedded"] --> B["byte[] PDF"]
+    B --> R["200 application/pdf"]
+    F -.->|"template or render error"| X["500 JSON, no file"]
+```
+
+| Document | Endpoint | Who | Notes |
+|---|---|---|---|
+| Invoice | `GET` `/api/orders/{id}/invoice` | order owner or ADMIN (`404` for others) | lines, discount and totals computed in Java; access checked in the service before rendering |
+| Catalog report | `GET` `/api/reports/books/pdf` | ADMIN | page `N of M`, table header on every page; over `library.reports.max-rows` → `422` with a hint to the CSV export |
+| Stock report | `GET` `/api/reports/stock/{id}/pdf` | ADMIN | first request renders and stores the PDF in `generated_documents`; later requests, also after a restart, return the same bytes (`X-Document-Source: stored`, same `X-Document-Sha256`) |
+| Catalog CSV | `GET` `/api/reports/books/csv` | ADMIN | `StreamingResponseBody`, pages of `csv-page-size` rows by `id`, memory does not grow with the number of books |
+
+Rules the templates follow:
+
+- the template gets a **view record**, never an entity: no lazy loading, no internal fields, nothing to compute;
+- `.ftlh` escapes HTML in data, `template_exception_handler: rethrow` stops on a missing value;
+- the whole PDF is rendered into memory first, so a client never receives a half-written file;
+- the renderer loads no external URLs (SSRF): only embedded `data:` resources are allowed;
+- an order line keeps title, author and unit price at the time of the order, so later price changes do not change old documents.
+
+| Setting (`library.reports.*`) | Default | Meaning |
+|---|---|---|
+| `time-zone` | `Europe/Kyiv` | zone for every date printed in documents (stored times are UTC) |
+| `locale` | `uk-UA` | language and number format |
+| `max-rows` (`REPORT_MAX_ROWS`) | `500` | rows allowed in the catalog PDF |
+| `csv-page-size` (`REPORT_CSV_PAGE_SIZE`) | `500` | rows read per database page during the CSV export |
+| `invoice-template` (`INVOICE_TEMPLATE`) | `documents/invoice.ftlh` | invoice template; a missing one shows the `500` error path |
+| `library.documents.*` | `fonts/DejaVuSans*.ttf` | embedded fonts; the application does not start if a font is missing or has no Cyrillic |
 
 ## Getting Started
 
@@ -474,6 +515,8 @@ Then run only `LibrarySystemApplication` from IntelliJ IDEA. Stop the containers
 | Stock reports | `GET` `/api/reports/stock` (ADMIN only) |
 | History | `GET` `/api/books/{id}/history`, `GET` `/api/authors/{id}/history`, `GET` `/api/books/{id}/db-versions` (ADMIN only) |
 | CSV import | `POST` `/api/imports/books` `{"fileName": "…"}` (`?force=true`) → `202`; `GET` `/api/imports/{executionId}` (ADMIN only) |
+| Orders | `POST` `/api/orders` `{"lines": [{"bookId": 1, "quantity": 2}]}` → `201`; `GET` `/api/orders`, `GET` `/api/orders/{id}` (owner or ADMIN) |
+| Documents | `GET` `/api/orders/{id}/invoice` (owner or ADMIN); `GET` `/api/reports/books/pdf`, `/api/reports/books/csv`, `/api/reports/stock/{id}/pdf` (ADMIN only) |
 
 All catalog endpoints require `Authorization: Bearer <token>`.
 
@@ -507,6 +550,8 @@ The build fails if line or instruction coverage of any module drops below **60%*
 | Async | `AsyncConfigTest`, `AsyncExecutorThreadTest`, `LoggingAsyncExceptionHandlerTest`, `ParallelCallsTest`, `BookDetailsControllerTest`, `ExecutorRejectionTest`, `OverloadHandlingTest` |
 | Resilience | `ResilientPartnerLookupRetryTest`, `ResilientPartnerLookupCircuitBreakerTest` |
 | Auditing and history | `SecurityAuditorAwareTest`, `AuditFieldsIntegrationTest`, `EnversHistoryIntegrationTest`, `HistoryServiceIntegrationTest`, `HistoryControllerTest`, `BookDbVersioningMigrationTest`, `BookDbVersionServiceTest`, `BookDbVersionControllerTest` |
+| Orders | `OrderPricingTest`, `OrderServiceIntegrationTest`, `OrderControllerTest` |
+| Reporting | `DocumentFontsTest`, `PdfRendererTest`, `DocumentFormatsTest`, `InvoiceDocumentTest`, `InvoiceServiceTest`, `BooksReportServiceTest`, `BookCsvExporterTest`, `StockReportDocumentServiceTest`, `DocumentEndpointsTest` |
 | CSV import (Spring Batch) | `BookImportProcessorTest`, `BookImportJobIntegrationTest`, `BookImportSkipListenerTest`, `ImportIdentityListenerTest`, `ImportFileResolverTest`, `BookImportServiceIntegrationTest`, `BookImportControllerTest` |
 | Idempotency and locking | `IdempotencyFilterTest`, `IdempotencyStoreIntegrationTest`, `IdempotencyCleanupJobTest`, `ShedLockTableIntegrationTest`, `MultiInstanceConfigurationTest` |
 | Partner ports and adapters | `HttpPartnerAdapterTest`, `GrpcPartnerAdapterTest`, `HttpClientsConfigTest`, `PartnerTransportConfigTest`, `PartnerInfoServiceTest`, `PartnerInfoControllerTest` |
@@ -545,6 +590,12 @@ counters, forced repeat, skipped rows, `400` for path traversal, `404` for a mis
 versions written by MySQL triggers. The trigger demo needs one manual step: an `UPDATE` of the book
 directly in MySQL between the requests.
 
+**Lab 12 - Reporting** creates orders for `bob` and `alice` (5% and 10% discount), checks owner access
+(`404` for a foreign order), downloads the invoice and the catalog report as PDF, the catalog as CSV, and
+requests the stock report PDF twice: the first answer is `generated`, the second `stored` with the same
+SHA-256. Manual requests: restart the catalog and request the stock report again (still `stored`), start
+with `REPORT_MAX_ROWS=10` for `422`, and with `INVOICE_TEMPLATE=documents/missing.ftlh` for the `500` JSON error.
+
 ## Project Structure
 
 ```
@@ -555,6 +606,8 @@ library-repo/
 ├── catalog-service/        # main application, port 8081
 │   ├── Dockerfile
 │   ├── imports/            # CSV files for the book import
+│   ├── src/main/resources/templates/documents/  # FreeMarker templates: invoice, catalog, stock report, _style
+│   ├── src/main/resources/fonts/                 # DejaVu Sans (regular, bold) with its license
 │   └── src/main/java/com/example/library_system/
 │       ├── aop/            # aspects and their annotations
 │       ├── audit/          # audit log storage (Lab 4 action log)
@@ -562,6 +615,7 @@ library-repo/
 │       ├── batch/          # Spring Batch CSV import: job, processor, listeners, safe file resolver
 │       ├── config/         # security, web, async, clock, partner transport, resilience logging, ShedLock
 │       ├── controller/     # REST controllers and overload handler
+│       ├── document/       # PDF rendering, fonts, document views, reports, CSV export, stored documents
 │       ├── dto/            # request/response objects
 │       ├── entity/         # JPA entities, Auditable base class, Envers revision entity
 │       ├── external/       # async client for book details
@@ -594,6 +648,7 @@ library-repo/
 - [x] Interservice communication: ports and adapters, declarative HTTP client, gRPC with deadlines, transport selection
 - [x] Resilience: retry and circuit breaker, idempotency key, ShedLock and Quartz cluster for several instances
 - [x] Auditing: audit fields, Envers history, MySQL trigger versioning, Spring Batch CSV import
+- [x] Reporting: orders, PDF invoice and reports (FreeMarker + openhtmltopdf), streaming CSV export, stored idempotent documents
 - [ ] Book loans and return reminders
 
 ## 👤 Author
