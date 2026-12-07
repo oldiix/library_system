@@ -3943,6 +3943,988 @@
           "response": []
         }
       ]
+    },
+    {
+      "name": "Lab 12 - Reporting",
+      "item": [
+        {
+          "name": "Manual - Lab 12",
+          "item": [
+            {
+              "name": "Stock report PDF - after restart → stored",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Returned from storage\", () => pm.expect(pm.response.headers.get(\"X-Document-Source\")).to.eql(\"stored\"));",
+                      "pm.test(\"Same file\", () => pm.expect(pm.response.headers.get(\"X-Document-Sha256\")).to.eql(pm.collectionVariables.get(\"stockPdfSha\")));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/reports/stock/{{stockReportId}}/pdf",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "reports",
+                    "stock",
+                    "{{stockReportId}}",
+                    "pdf"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "Catalog report - over limit → 422",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"Is PDF\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/pdf\"));",
+                      "pm.test(\"Several pages worth of data\", () => pm.expect(pm.response.responseSize).to.be.above(20000));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/reports/books/pdf",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "reports",
+                    "books",
+                    "pdf"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "New Request",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"Is PDF\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/pdf\"));",
+                      "pm.test(\"Inline invoice file\", () => pm.expect(pm.response.headers.get(\"Content-Disposition\")).to.include(\"inline\").and.include(\"INV-\"));",
+                      "pm.test(\"Not empty\", () => pm.expect(pm.response.responseSize).to.be.above(1000));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{userToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/orders/{{orderId}}/invoice",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "orders",
+                    "{{orderId}}",
+                    "invoice"
+                  ]
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "Orders - create (bob, 3 copies → 5%)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = await pm.sendRequest({",
+                  "    url: pm.collectionVariables.get(\"baseUrl\") + \"/api/books\",",
+                  "    method: \"GET\",",
+                  "    header: { Authorization: \"Bearer \" + pm.collectionVariables.get(\"userToken\") }",
+                  "});",
+                  "if (res.code !== 200) {",
+                  "    throw new Error(\"GET /api/books returned \" + res.code + \". Run Auth → Get token - bob (USER) first.\");",
+                  "}",
+                  "const books = res.json().filter(b => b.price !== null && b.availableCopies >= 3);",
+                  "if (books.length < 2) {",
+                  "    throw new Error(\"Need 2 books with price and at least 3 copies. Increase availableCopies via Update book.\");",
+                  "}",
+                  "pm.collectionVariables.set(\"orderBookId1\", books[0].id);",
+                  "pm.collectionVariables.set(\"orderBookId2\", books[1].id);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Owner is bob\", () => pm.expect(body.customer).to.eql(\"bob\"));",
+                  "pm.test(\"3 copies give 5% discount\", () => {",
+                  "    pm.expect(body.totalQuantity).to.eql(3);",
+                  "    pm.expect(body.discountPercent).to.eql(5);",
+                  "});",
+                  "pm.test(\"Total = subtotal - discount\", () => {",
+                  "    pm.expect(Number((body.subtotal - body.discountAmount).toFixed(2))).to.eql(body.total);",
+                  "});",
+                  "pm.test(\"Lines keep price snapshot\", () => {",
+                  "    pm.expect(body.lines).to.have.lengthOf(2);",
+                  "    pm.expect(body.lines[0].unitPrice).to.be.a(\"number\");",
+                  "});",
+                  "pm.collectionVariables.set(\"orderId\", body.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"lines\": [ { \"bookId\": {{orderBookId1}}, \"quantity\": 2 }, { \"bookId\": {{orderBookId2}}, \"quantity\": 1 } ] }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Orders - get own (bob)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Same order\", () => pm.expect(pm.response.json().id).to.eql(Number(pm.collectionVariables.get(\"orderId\"))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/{{orderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{orderId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Orders - list (bob)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Only bob's orders\", () => pm.response.json().forEach(o => pm.expect(o.customer).to.eql(\"bob\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Orders - read bob's order as alice (ADMIN)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Admin can read any order\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/{{orderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{orderId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Orders - create (alice, 5 copies → 10%)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"5 copies give 10% discount\", () => pm.expect(pm.response.json().discountPercent).to.eql(10));",
+                  "pm.collectionVariables.set(\"aliceOrderId\", pm.response.json().id);"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const res = await pm.sendRequest({",
+                  "    url: pm.collectionVariables.get(\"baseUrl\") + \"/api/books\",",
+                  "    method: \"GET\",",
+                  "    header: { Authorization: \"Bearer \" + pm.collectionVariables.get(\"adminToken\") }",
+                  "});",
+                  "if (res.code !== 200) {",
+                  "    throw new Error(\"GET /api/books returned \" + res.code + \". Run Auth → Get token - alice (ADMIN) first.\");",
+                  "}",
+                  "const book = res.json().find(b => b.price !== null && b.availableCopies >= 5);",
+                  "if (!book) {",
+                  "    throw new Error(\"No book with price and at least 5 copies. Increase availableCopies of any book.\");",
+                  "}",
+                  "pm.collectionVariables.set(\"aliceOrderBookId\", book.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"lines\": [ { \"bookId\": {{aliceOrderBookId}}, \"quantity\": 5 } ] }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Orders - bob reads alice's order → 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Foreign order is hidden\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/{{aliceOrderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{aliceOrderId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Orders - empty order → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"lines\": [] }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Orders - not enough copies → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Explains stock\", () => pm.expect(pm.response.json().message).to.include(\"Недостатньо примірників\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"lines\": [ { \"bookId\": {{orderBookId2}}, \"quantity\": 100 } ] }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Orders - unknown book → 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"lines\": [ { \"bookId\": 999999, \"quantity\": 1 } ] }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Invoice - PDF (bob)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Is PDF\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/pdf\"));",
+                  "pm.test(\"Inline invoice file\", () => pm.expect(pm.response.headers.get(\"Content-Disposition\")).to.include(\"inline\").and.include(\"INV-\"));",
+                  "pm.test(\"Not empty\", () => pm.expect(pm.response.responseSize).to.be.above(1000));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/{{orderId}}/invoice",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{orderId}}",
+                "invoice"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Invoice - foreign order → 404 (bob)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Foreign invoice is hidden\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/{{aliceOrderId}}/invoice",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{aliceOrderId}}",
+                "invoice"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Catalog report - import 120 demo books",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Started or already imported\", () => pm.expect(pm.response.code).to.be.oneOf([202, 409]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"fileName\": \"books-catalog-demo.csv\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/imports/books",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "imports",
+                "books"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Catalog report - PDF (alice)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(() => {}, 3000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Is PDF\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/pdf\"));",
+                  "pm.test(\"Several pages worth of data\", () => pm.expect(pm.response.responseSize).to.be.above(20000));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/reports/books/pdf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "books",
+                "pdf"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Catalog report - as bob → 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Only ADMIN\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/reports/books/pdf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "books",
+                "pdf"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Catalog export - CSV (alice)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"CSV attachment\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"text/csv\");",
+                  "    pm.expect(pm.response.headers.get(\"Content-Disposition\")).to.include(\"attachment\");",
+                  "});",
+                  "pm.test(\"Header row and data\", () => {",
+                  "    const lines = pm.response.text().replace(/^\\uFEFF/, \"\").split(\"\\r\\n\");",
+                  "    pm.expect(lines[0]).to.eql(\"id;title;author;isbn;publicationYear;availableCopies;price\");",
+                  "    pm.expect(lines.length).to.be.above(100);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/reports/books/csv",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "books",
+                "csv"
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "Catalog export - CSV (alice)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/reports/books/csv",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "reports",
+                    "books",
+                    "csv"
+                  ]
+                }
+              },
+              "_postman_previewlanguage": "text",
+              "header": [
+                {
+                  "key": "Content-Disposition",
+                  "value": "attachment; filename=\"books-20261207-2300.csv\""
+                },
+                {
+                  "key": "X-Content-Type-Options",
+                  "value": "nosniff"
+                },
+                {
+                  "key": "X-XSS-Protection",
+                  "value": "0"
+                },
+                {
+                  "key": "Cache-Control",
+                  "value": "no-cache, no-store, max-age=0, must-revalidate"
+                },
+                {
+                  "key": "Pragma",
+                  "value": "no-cache"
+                },
+                {
+                  "key": "Expires",
+                  "value": "0"
+                },
+                {
+                  "key": "X-Frame-Options",
+                  "value": "DENY"
+                },
+                {
+                  "key": "Content-Type",
+                  "value": "text/csv;charset=UTF-8"
+                },
+                {
+                  "key": "Transfer-Encoding",
+                  "value": "chunked"
+                },
+                {
+                  "key": "Date",
+                  "value": "Mon, 07 Dec 2026 21:00:46 GMT"
+                },
+                {
+                  "key": "Keep-Alive",
+                  "value": "timeout=60"
+                },
+                {
+                  "key": "Connection",
+                  "value": "keep-alive"
+                }
+              ],
+              "cookie": [],
+              "body": "id;title;author;isbn;publicationYear;availableCopies;price\r\n1;Кобзар;Тарас Шевченко;978-966-01-0001-1;1840;1;250,00\r\n2;Лісова пісня;Леся Українка;978-966-01-0002-8;1911;2;250,00\r\n3;Заповіт;Тарас Шевченко;978-966-01-0003-5;1845;2;250,00\r\n4;Заповіт;Тарас Шевченко;978-966-01-0003-5;1845;3;250,00\r\n5;Заповіт;Тарас Шевченко;978-966-01-0003-5;1845;4;250,00\r\n11;Невідома партнеру книга;Тарас Шевченко;978-966-01-0080-8;1845;4;250,00\r\n12;Невідома партнеру книга;Тарас Шевченко;978-966-01-0080-8;1845;4;250,00\r\n15;Мойсей;Тарас Шевченко;978-966-01-0004-2;1905;2;250,00\r\n16;Рукопис Кобзаря;Тарас Шевченко;;1840;1;250,00\r\n17;Кобзар (ювілейне видання);Тарас Шевченко;978-966-01-0010-3;2014;0;250,00\r\n19;Кобзар (ілюстроване видання);Тарас Шевченко;;2026;1;250,00\r\n20;Self-invocation demo;Тарас Шевченко;978-966-01-0030-1;2026;2;250,00\r\n21;Self-invocation demo (копія);Тарас Шевченко;978-966-01-0030-1;2026;2;250,00\r\n22;Async notification demo;Тарас Шевченко;978-966-01-0040-0;2026;2;250,00\r\n27;Мойсей;Тарас Шевченко;978-966-01-0004-2;1905;2;250,00\r\n28;Рукопис Кобзаря;Тарас Шевченко;;1840;1;250,00\r\n29;Кобзар (ювілейне видання);Тарас Шевченко;978-966-01-0010-3;2014;10;250,00\r\n31;Кобзар (ілюстроване видання);Тарас Шевченко;;2026;1;250,00\r\n32;Self-invocation demo;Тарас Шевченко;978-966-01-0030-1;2026;2;250,00\r\n33;Self-invocation demo (копія);Тарас Шевченко;978-966-01-0030-1;2026;2;250,00\r\n34;Async notification demo;Тарас Шевченко;978-966-01-0040-0;2026;2;250,00\r\n38;Мойсей;Тарас Шевченко;978-966-01-0004-2;1905;2;250,00\r\n39;Рукопис Кобзаря;Тарас Шевченко;;1840;1;250,00\r\n40;Кобзар (ювілейне видання);Тарас Шевченко;978-966-01-0010-3;2014;10;250,00\r\n42;Кобзар (ілюстроване видання);Тарас Шевченко;;2026;1;250,00\r\n43;Self-invocation demo;Тарас Шевченко;978-966-01-0030-1;2026;2;250,00\r\n44;Self-invocation demo (копія);Тарас Шевченко;978-966-01-0030-1;2026;2;250,00\r\n45;Async notification demo;Тарас Шевченко;978-966-01-0040-0;2026;2;250,00\r\n48;Idempotent book;Тарас Шевченко;978-966-01-0100-3;2026;1;250,00\r\n49;Plain book without key;Тарас Шевченко;978-966-01-0100-3;2026;1;250,00\r\n52;Idempotent book;Тарас Шевченко;978-966-01-0100-3;2026;1;250,00\r\n53;Idempotent book;Тарас Шевченко;978-966-01-0100-3;2026;1;250,00\r\n54;Idempotent book;Тарас Шевченко;978-966-01-0100-3;2026;1;250,00\r\n55;Idempotent book;Тарас Шевченко;978-966-01-0100-3;2026;1;250,00\r\n62;Лісова пісня (нове видання);Тарас Шевченко;978-966-01-0110-2;1911;1;250,00\r\n65;Лісова пісня (нове видання);Тарас Шевченко;978-966-01-0110-2;1911;3;250,00\r\n66;Гайдамаки;Тарас Шевченко;978-966-01-0201-6;1841;2;250,00\r\n67;Катерина;Тарас Шевченко;978-966-01-0202-3;1838;1;250,00\r\n68;Камінний господар;Леся Українка;978-966-01-0203-0;1912;2;250,00\r\n69;Contra spem spero;Леся Українка;978-966-01-0204-7;1893;1;250,00\r\n70;Сон;Тарас Шевченко;978-966-01-0205-4;1844;3;250,00\r\n71;Наймичка;Тарас Шевченко;978-966-01-0211-4;1845;2;250,00\r\n72;Кассандра;Леся Українка;978-966-01-0217-6;1907;1;250,00\r\n77;Заповіт;Тарас Шевченко;978-966-01-0003-5;1845;4;\r\n78;Заповіт;Тарас Шевченко;978-966-01-0003-5;1845;4;\r\n79;Заповіт;Тарас Шевченко;978-966-01-0003-5;1845;10;\r\n80;Казки міста — том 1;Леся Українка;978-966-77-0001-1;2018;17;\r\n81;Зорі моря — том 2;Тарас Шевченко;978-966-77-0002-2;1886;13;\r\n82;Тіні моря — том 3;Леся Українка;978-966-77-0003-3;1973;9;\r\n83;Зорі криниці — том 4;Тарас Шевченко;978-966-77-0004-4;1967;23;\r\n84;Острови Львова — том 5;Леся Українка;978-966-77-0005-5;1908;18;\r\n85;Тіні полудня — том 6;Тарас Шевченко;978-966-77-0006-6;2009;5;\r\n86;Казки моря — том 7;Леся Українка;978-966-77-0007-7;1891;11;\r\n87;Голоси осені — том 8;Тарас Шевченко;978-966-77-0008-8;1865;19;\r\n88;Острови осені — том 9;Леся Українка;978-966-77-0009-9;1869;17;\r\n89;Зорі гір — том 10;Тарас Шевченко;978-966-77-0010-0;1936;22;\r\n90;Мандри криниці — том 11;Леся Українка;978-966-77-0011-1;1872;1;\r\n91;Голоси степу — том 12;Тарас Шевченко;978-966-77-0012-2;2019;17;\r\n92;Пісні Дніпра — том 13;Леся Українка;978-966-77-0013-3;1958;15;\r\n93;Сади полудня — том 14;Тарас Шевченко;978-966-77-0014-4;1958;5;\r\n94;Вітри моря — том 15;Леся Українка;978-966-77-0015-5;2009;18;\r\n95;Листи ночі — том 16;Тарас Шевченко;978-966-77-0016-6;1863;18;\r\n96;Листи Києва — том 17;Леся Українка;978-966-77-0017-7;1871;13;\r\n97;Дороги весни — том 18;Тарас Шевченко;978-966-77-0018-8;2021;20;\r\n98;Казки Полісся — том 19;Леся Українка;978-966-77-0019-9;2005;13;\r\n99;Вітри степу — том 20;Тарас Шевченко;978-966-77-0020-0;2014;24;\r\n100;Сади осені — том 21;Леся Українка;978-966-77-0021-1;2019;9;\r\n101;Хроніки моря — том 22;Тарас Шевченко;978-966-77-0022-2;1948;22;\r\n102;Легенди Дніпра — том 23;Леся Українка;978-966-77-0023-3;1914;8;\r\n103;Хроніки моря — том 24;Тарас Шевченко;978-966-77-0024-4;1945;17;\r\n104;Дороги криниці — том 25;Леся Українка;978-966-77-0025-5;1978;6;\r\n105;Тіні весни — том 26;Тарас Шевченко;978-966-77-0026-6;1960;2;\r\n106;Вітри степу — том 27;Леся Українка;978-966-77-0027-7;1906;22;\r\n107;Мандри степу — том 28;Тарас Шевченко;978-966-77-0028-8;1949;7;\r\n108;Сни Львова — том 29;Леся Українка;978-966-77-0029-9;1876;25;\r\n109;Вітри осені — том 30;Тарас Шевченко;978-966-77-0030-0;1895;3;\r\n110;Ріки міста — том 31;Леся Українка;978-966-77-0031-1;1859;14;\r\n111;Легенди Полісся — том 32;Тарас Шевченко;978-966-77-0032-2;1938;20;\r\n112;Зорі ночі — том 33;Леся Українка;978-966-77-0033-3;1863;17;\r\n113;Казки моря — том 34;Тарас Шевченко;978-966-77-0034-4;1903;11;\r\n114;Легенди Полісся — том 35;Леся Українка;978-966-77-0035-5;1971;23;\r\n115;Острови Полісся — том 36;Тарас Шевченко;978-966-77-0036-6;1911;6;\r\n116;Казки лісу — том 37;Леся Українка;978-966-77-0037-7;1990;12;\r\n117;Листи осені — том 38;Тарас Шевченко;978-966-77-0038-8;1906;20;\r\n118;Тіні міста — том 39;Леся Українка;978-966-77-0039-9;1937;6;\r\n119;Пісні криниці — том 40;Тарас Шевченко;978-966-77-0040-0;1852;17;\r\n120;Тіні осені — том 41;Леся Українка;978-966-77-0041-1;2008;4;\r\n121;Хроніки Києва — том 42;Тарас Шевченко;978-966-77-0042-2;1978;5;\r\n122;Тіні лісу — том 43;Леся Українка;978-966-77-0043-3;1932;22;\r\n123;Острови міста — том 44;Тарас Шевченко;978-966-77-0044-4;2013;4;\r\n124;Пісні криниці — том 45;Леся Українка;978-966-77-0045-5;1984;17;\r\n125;Казки Полісся — том 46;Тарас Шевченко;978-966-77-0046-6;2010;12;\r\n126;Легенди полудня — том 47;Леся Українка;978-966-77-0047-7;1963;24;\r\n127;Листи Полісся — том 48;Тарас Шевченко;978-966-77-0048-8;1924;20;\r\n128;Острови степу — том 49;Леся Українка;978-966-77-0049-9;1921;11;\r\n129;Острови Києва — том 50;Тарас Шевченко;978-966-77-0050-0;2013;23;\r\n130;Казки ночі — том 51;Леся Українка;978-966-77-0051-1;1904;24;\r\n131;Легенди Києва — том 52;Тарас Шевченко;978-966-77-0052-2;1915;1;\r\n132;Зорі степу — том 53;Леся Українка;978-966-77-0053-3;1856;5;\r\n133;Вітри лісу — том 54;Тарас Шевченко;978-966-77-0054-4;1918;14;\r\n134;Листи осені — том 55;Леся Українка;978-966-77-0055-5;1901;14;\r\n135;Казки степу — том 56;Тарас Шевченко;978-966-77-0056-6;1993;19;\r\n136;Дороги ночі — том 57;Леся Українка;978-966-77-0057-7;1916;25;\r\n137;Тіні весни — том 58;Тарас Шевченко;978-966-77-0058-8;1960;19;\r\n138;Сади лісу — том 59;Леся Українка;978-966-77-0059-9;1953;7;\r\n139;Дороги Києва — том 60;Тарас Шевченко;978-966-77-0060-0;1938;12;\r\n140;Зорі ночі — том 61;Леся Українка;978-966-77-0061-1;1948;19;\r\n141;Листи степу — том 62;Тарас Шевченко;978-966-77-0062-2;1889;1;\r\n142;Сни степу — том 63;Леся Українка;978-966-77-0063-3;1868;14;\r\n143;Вітри осені — том 64;Тарас Шевченко;978-966-77-0064-4;1947;4;\r\n144;Ріки моря — том 65;Леся Українка;978-966-77-0065-5;1898;10;\r\n145;Легенди лісу — том 66;Тарас Шевченко;978-966-77-0066-6;1988;16;\r\n146;Дороги Львова — том 67;Леся Українка;978-966-77-0067-7;1881;7;\r\n147;Вітри Львова — том 68;Тарас Шевченко;978-966-77-0068-8;2023;13;\r\n148;Дороги осені — том 69;Леся Українка;978-966-77-0069-9;1868;14;\r\n149;Хроніки моря — том 70;Тарас Шевченко;978-966-77-0070-0;1871;22;\r\n150;Хроніки Карпат — том 71;Леся Українка;978-966-77-0071-1;1873;24;\r\n151;Легенди міста — том 72;Тарас Шевченко;978-966-77-0072-2;1896;25;\r\n152;Зорі полудня — том 73;Леся Українка;978-966-77-0073-3;2013;14;\r\n153;Хроніки Карпат — том 74;Тарас Шевченко;978-966-77-0074-4;1857;7;\r\n154;Казки Львова — том 75;Леся Українка;978-966-77-0075-5;1963;16;\r\n155;Листи степу — том 76;Тарас Шевченко;978-966-77-0076-6;2020;20;\r\n156;Хроніки Полісся — том 77;Леся Українка;978-966-77-0077-7;1911;11;\r\n157;Сади осені — том 78;Тарас Шевченко;978-966-77-0078-8;1851;12;\r\n158;Хроніки міста — том 79;Леся Українка;978-966-77-0079-9;1901;23;\r\n159;Мандри міста — том 80;Тарас Шевченко;978-966-77-0080-0;1906;17;\r\n160;Голоси Карпат — том 81;Леся Українка;978-966-77-0081-1;1978;23;\r\n161;Хроніки Карпат — том 82;Тарас Шевченко;978-966-77-0082-2;1978;15;\r\n162;Мандри Львова — том 83;Леся Українка;978-966-77-0083-3;1978;23;\r\n163;Пісні Полісся — том 84;Тарас Шевченко;978-966-77-0084-4;1967;2;\r\n164;Острови криниці — том 85;Леся Українка;978-966-77-0085-5;1908;14;\r\n165;Вітри ночі — том 86;Тарас Шевченко;978-966-77-0086-6;1951;17;\r\n166;Зорі Полісся — том 87;Леся Українка;978-966-77-0087-7;2019;2;\r\n167;Сади Києва — том 88;Тарас Шевченко;978-966-77-0088-8;1996;22;\r\n168;Легенди моря — том 89;Леся Українка;978-966-77-0089-9;1854;11;\r\n169;Сни Полісся — том 90;Тарас Шевченко;978-966-77-0090-0;1942;21;\r\n170;Легенди Карпат — том 91;Леся Українка;978-966-77-0091-1;1884;16;\r\n171;Пісні криниці — том 92;Тарас Шевченко;978-966-77-0092-2;1989;5;\r\n172;Легенди Полісся — том 93;Леся Українка;978-966-77-0093-3;1861;14;\r\n173;Сни моря — том 94;Тарас Шевченко;978-966-77-0094-4;1923;14;\r\n174;Голоси полудня — том 95;Леся Українка;978-966-77-0095-5;2003;10;\r\n175;Мандри гір — том 96;Тарас Шевченко;978-966-77-0096-6;2005;11;\r\n176;Листи Карпат — том 97;Леся Українка;978-966-77-0097-7;1916;21;\r\n177;Тіні гір — том 98;Тарас Шевченко;978-966-77-0098-8;2018;20;\r\n178;Сни криниці — том 99;Леся Українка;978-966-77-0099-9;1946;14;\r\n179;Мандри Львова — том 100;Тарас Шевченко;978-966-77-0100-0;2018;9;\r\n180;Хроніки весни — том 101;Леся Українка;978-966-77-0101-1;1947;16;\r\n181;Мандри весни — том 102;Тарас Шевченко;978-966-77-0102-2;1896;6;\r\n182;Сни осені — том 103;Леся Українка;978-966-77-0103-3;1915;4;\r\n183;Легенди Києва — том 104;Тарас Шевченко;978-966-77-0104-4;1863;21;\r\n184;Острови ночі — том 105;Леся Українка;978-966-77-0105-5;1941;24;\r\n185;Голоси міста — том 106;Тарас Шевченко;978-966-77-0106-6;1885;10;\r\n186;Острови гір — том 107;Леся Українка;978-966-77-0107-7;1904;24;\r\n187;Голоси гір — том 108;Тарас Шевченко;978-966-77-0108-8;1856;18;\r\n188;Легенди степу — том 109;Леся Українка;978-966-77-0109-9;1853;6;\r\n189;Пісні Карпат — том 110;Тарас Шевченко;978-966-77-0110-0;1900;23;\r\n190;Сни міста — том 111;Леся Українка;978-966-77-0111-1;1898;6;\r\n191;Сни міста — том 112;Тарас Шевченко;978-966-77-0112-2;1989;1;\r\n192;Дороги лісу — том 113;Леся Українка;978-966-77-0113-3;1876;12;\r\n193;Зорі Полісся — том 114;Тарас Шевченко;978-966-77-0114-4;1987;7;\r\n194;Казки Дніпра — том 115;Леся Українка;978-966-77-0115-5;1985;1;\r\n195;Зорі Карпат — том 116;Тарас Шевченко;978-966-77-0116-6;1950;17;\r\n196;Казки полудня — том 117;Леся Українка;978-966-77-0117-7;1925;15;\r\n197;Хроніки полудня — том 118;Тарас Шевченко;978-966-77-0118-8;1949;14;\r\n198;Голоси Києва — том 119;Леся Українка;978-966-77-0119-9;1857;23;\r\n199;Острови міста — том 120;Тарас Шевченко;978-966-77-0120-0;1855;5;\r\n"
+            }
+          ]
+        },
+        {
+          "name": "Stock report - list (alice)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Has a report\", () => pm.expect(pm.response.json().length).to.be.above(0));",
+                  "pm.collectionVariables.set(\"stockReportId\", pm.response.json()[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/reports/stock",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "stock"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Stock report PDF - first request",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200 PDF\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/pdf\");",
+                  "});",
+                  "pm.test(\"Generated or already stored\", () => pm.expect(pm.response.headers.get(\"X-Document-Source\")).to.be.oneOf([\"generated\", \"stored\"]));",
+                  "pm.collectionVariables.set(\"stockPdfSha\", pm.response.headers.get(\"X-Document-Sha256\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/reports/stock/{{stockReportId}}/pdf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "stock",
+                "{{stockReportId}}",
+                "pdf"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Stock report PDF - repeat → stored",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Returned from storage\", () => pm.expect(pm.response.headers.get(\"X-Document-Source\")).to.eql(\"stored\"));",
+                  "pm.test(\"Same file\", () => pm.expect(pm.response.headers.get(\"X-Document-Sha256\")).to.eql(pm.collectionVariables.get(\"stockPdfSha\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/reports/stock/{{stockReportId}}/pdf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reports",
+                "stock",
+                "{{stockReportId}}",
+                "pdf"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
     }
   ],
   "auth": {
@@ -4078,6 +5060,34 @@
     },
     {
       "key": "dbVersionBookId",
+      "value": ""
+    },
+    {
+      "key": "orderBookId1",
+      "value": ""
+    },
+    {
+      "key": "orderBookId2",
+      "value": ""
+    },
+    {
+      "key": "orderId",
+      "value": ""
+    },
+    {
+      "key": "aliceOrderId",
+      "value": ""
+    },
+    {
+      "key": "aliceOrderBookId",
+      "value": ""
+    },
+    {
+      "key": "stockReportId",
+      "value": ""
+    },
+    {
+      "key": "stockPdfSha",
       "value": ""
     }
   ]
